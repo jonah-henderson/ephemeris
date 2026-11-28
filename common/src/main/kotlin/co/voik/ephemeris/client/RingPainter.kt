@@ -2,7 +2,6 @@ package co.voik.ephemeris.client
 
 import co.voik.ephemeris.Rgba
 import co.voik.ephemeris.RuntimeLevelLog
-import co.voik.ephemeris.sky.CelestialPath
 import co.voik.ephemeris.sky.LevelDaylight
 import co.voik.ephemeris.sky.LevelLooks
 import co.voik.ephemeris.sky.PlanetaryRings
@@ -16,7 +15,8 @@ import org.joml.Vector3f
  * an overlay for their reason: a level that gains rings keeps vanilla's own sun and moon, which show through them.
  *
  * **The arch never moves**, so where each point of it lies and how opaque it is are worked out once a ring and kept
- * ([Grid]). What changes is the light: each frame the sun's place decides which face is lit and where the planet's
+ * ([Grid]). **The whole ring is drawn**, the half under the horizon too, and whatever stands in front of the sky hides
+ * it, so it shows below the horizon as far as the ground falls away from an eye above it. What changes is the light: each frame the sun's place decides which face is lit and where the planet's
  * shadow falls, and the daylight in front of them decides how much they wash out into the sky.
  */
 object RingPainter {
@@ -66,7 +66,7 @@ object RingPainter {
                 if (isVisible) quads += SkyQuad(first, second, third, fourth)
             }
         }
-        if (quads.isEmpty()) return sayIt(level, "below", "rings are written, but none of them stands above the horizon")
+        if (quads.isEmpty()) return sayIt(level, "faint", "rings are written, but too faint to draw")
         sayIt(level, "up", "drawing rings, crown at %.0f°".format(rings.crownAltitudeDegrees(rings.outerRadius)))
         canvas.drawShapes(quads, SkyBlend.SHADE)
     }
@@ -94,28 +94,20 @@ object RingPainter {
         val radii = FloatArray(corners)
         val opacities = FloatArray(corners)
         for (segment in 0..SEGMENTS) {
-            val along = HALF_TURN * segment / SEGMENTS
+            val along = WHOLE_TURN * segment / SEGMENTS
             for (strip in 0..STRIPS) {
                 val across = strip.toFloat() / STRIPS
                 val radius = rings.innerRadius + (rings.outerRadius - rings.innerRadius) * across
                 val at = segment * (STRIPS + 1) + strip
-                val direction = rings.pointAt(along, radius).normalize()
-                // Under the horizon the planet stands in the way.
-                val aboveTheGround = smoothstep(HIDDEN_BELOW, SHOWN_ABOVE, CelestialPath.altitudeOf(direction))
-                directions[at] = direction
+                directions[at] = rings.pointAt(along, radius).normalize()
                 alongs[at] = along
                 radii[at] = radius
-                opacities[at] = rings.opacityAcross(across) * aboveTheGround
+                opacities[at] = rings.opacityAcross(across)
             }
         }
         val grid = Grid(directions.requireNoNulls(), alongs, radii, opacities)
         kept = rings to grid
         return grid
-    }
-
-    private fun smoothstep(from: Float, to: Float, value: Float): Float {
-        val progress = ((value - from) / (to - from)).coerceIn(0.0f, 1.0f)
-        return progress * progress * (3.0f - 2.0f * progress)
     }
 
     /** One line whenever the reason changes, per level, as the other painters say theirs. */
@@ -128,17 +120,13 @@ object RingPainter {
 
     private val said = mutableMapOf<ResourceKey<Level>?, String>()
 
-    /** Along the arch, from horizon to horizon. */
-    private const val SEGMENTS = 64
+    /** Round the whole ring, as fine along the arch as when only it was drawn. */
+    private const val SEGMENTS = 128
 
     /** Across it, fine enough for a narrow gap. */
     private const val STRIPS = 72
 
-    private const val HALF_TURN = Math.PI.toFloat()
-
-    /** Where the arch meets the ground, in degrees of altitude, faded rather than cut. */
-    private const val HIDDEN_BELOW = -0.5f
-    private const val SHOWN_ABOVE = 1.5f
+    private const val WHOLE_TURN = (2.0 * Math.PI).toFloat()
 
     /** How much of their light still shows through the day's bright air, and how much thinner they look by day. */
     private const val DIMMED_BY_DAY = 0.55f
