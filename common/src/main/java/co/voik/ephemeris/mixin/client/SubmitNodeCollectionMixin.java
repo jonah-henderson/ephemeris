@@ -15,7 +15,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
  * A creature's model drawn in a recoloured copy of its render type ({@link RecolouredRenderTypes}), and geometry on a
- * render type drawn over water put in the phase after translucent terrain ({@link DrawnOverWater}).
+ * render type drawn over water put in the phase after translucent terrain ({@link DrawnOverWater}), and on one that
+ * forces the solid model phase put there.
  *
  * <p><b>Why a mixin.</b> Every model an entity submits — its body, each layer, a beam — funnels into these two calls
  * with the render type already chosen, and vanilla only reads it back when it draws. Swapping it here reaches the render
@@ -44,6 +45,23 @@ public abstract class SubmitNodeCollectionMixin {
         if (!DrawnOverWater.isDrawnOverWater(renderType)) return;
         SubmitNodeCollection self = (SubmitNodeCollection) (Object) this;
         self.afterTerrain.submit(new CustomFeatureRenderer.Submit(poseStack.last().copy(), renderType, customGeometryRenderer));
+        callback.cancel();
+    }
+
+    /**
+     * A blended render type that forces the solid model phase (a banner's pattern) put there, as {@code submitModel}
+     * already does. Vanilla files it with the translucent geometry, which under improved transparency is the sorted
+     * phase, and such a type has no pipelines for it.
+     */
+    @Inject(method = "submitCustomGeometry", at = @At("HEAD"), cancellable = true)
+    private void ephemeris$forcedSolid(
+        PoseStack poseStack, RenderType renderType, SubmitNodeCollector.CustomGeometryRenderer customGeometryRenderer,
+        CallbackInfo callback
+    ) {
+        boolean wouldBeFiledTranslucent = renderType.hasBlending() && !renderType.isOutline();
+        if (!wouldBeFiledTranslucent || !renderType.forceSolidModelPhase()) return;
+        SubmitNodeCollection self = (SubmitNodeCollection) (Object) this;
+        self.solid.submit(new CustomFeatureRenderer.Submit(poseStack.last().copy(), renderType, customGeometryRenderer));
         callback.cancel();
     }
 }
