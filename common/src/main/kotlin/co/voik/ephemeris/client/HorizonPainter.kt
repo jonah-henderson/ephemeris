@@ -39,7 +39,7 @@ object HorizonPainter {
      */
     fun draw(canvas: SkyCanvas, level: ClientLevel): Boolean {
         val look = LevelLooks.of(level.dimension()) ?: return false
-        return paint(canvas, look, level.defaultClockTime)
+        return paint(canvas, look, level.defaultClockTime, LevelRendering.showsBodiesOtherwise(level, look.sky))
     }
 
     /**
@@ -95,8 +95,10 @@ object HorizonPainter {
      * Finding the level is the only part of this that needs a client, and it is one line; keeping it out of
      * here is what lets every rule about which sun paints how strongly be held by a check.
      */
-    fun paint(canvas: SkyCanvas, look: LevelLook, dayTime: Long): Boolean {
-        if (look.sky.isOrdinary) return false
+    fun paint(canvas: SkyCanvas, look: LevelLook, dayTime: Long, isOursAnyway: Boolean = false): Boolean {
+        // An ordinary sky is vanilla's, glow and all — unless Ephemeris has taken it to show a body otherwise, when
+        // vanilla draws nothing and the glow is this one's to give.
+        if (look.sky.isOrdinary && !isOursAnyway) return false
         if (look.rules.glow == HorizonGlow.NONE) return true
 
         val reading = look.readAt(dayTime)

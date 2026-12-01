@@ -48,6 +48,7 @@ object LevelRendering {
     private val backdrops = mutableListOf<LevelSkyBackdrop>()
     private val environments = mutableListOf<LevelEnvironment>()
     private val horizonHeights = mutableListOf<LevelHorizonHeight>()
+    private val bodyLooks = mutableListOf<LevelBodyLooks>()
 
     /** Offer to draw suns, moons and stars. */
     fun sky(renderer: LevelSkyRenderer) {
@@ -84,6 +85,21 @@ object LevelRendering {
     fun skyOverlay(overlay: LevelSkyOverlay) {
         overlays += overlay
     }
+
+    /**
+     * Show a level's bodies otherwise than its sky says, frame by frame: one hidden, swollen or recoloured.
+     *
+     * While any body is shown otherwise, a level whose sky vanilla could draw is drawn by [SkyPainter] instead,
+     * since vanilla's own sun and moon cannot be told to change. A level with no look of its own is vanilla's
+     * throughout and is not reached.
+     */
+    fun bodyLooks(looks: LevelBodyLooks) {
+        bodyLooks += looks
+    }
+
+    /** How each body of [level]'s [spec] is shown otherwise this frame, by its index in [spec]; empty where none is. */
+    fun bodyLooksFor(level: ClientLevel, spec: SkySpec): Map<Int, BodyLook> =
+        bodyLooks.fold(emptyMap()) { merged, looks -> merged + looks.looksFor(level, spec) }
 
     /**
      * Offer shapes to hang **behind** the sun, moon and stars — something vast and far off, a nebula.
@@ -149,10 +165,16 @@ object LevelRendering {
      *
      * **The condition is `SkyPainter`'s and `HorizonPainter`'s own**, deliberately: all three ask whether
      * the level is described and whether its sky is ordinary, and an ordinary one is left to vanilla
-     * entirely. They must not be able to disagree, which is why it is written once and read from there.
+     * entirely — unless a body in it is shown otherwise ([bodyLooks]), which vanilla cannot do. They must not
+     * be able to disagree, which is why it is written once and read from there.
      */
-    fun ownsTheSky(level: ClientLevel): Boolean =
-        LevelLooks.of(level.dimension())?.sky?.isOrdinary == false
+    fun ownsTheSky(level: ClientLevel): Boolean {
+        val sky = LevelLooks.of(level.dimension())?.sky ?: return false
+        return !sky.isOrdinary || showsBodiesOtherwise(level, sky)
+    }
+
+    /** Whether any body of [level]'s [sky] is shown otherwise than it says this frame, which only Ephemeris can draw. */
+    fun showsBodiesOtherwise(level: ClientLevel, sky: SkySpec): Boolean = bodyLooksFor(level, sky).isNotEmpty()
 
     /** How many times vanilla's speed [level]'s clouds drift at, or vanilla's own where it said nothing. */
     fun cloudPace(level: ClientLevel?): Float =
@@ -338,6 +360,22 @@ fun interface LevelSkyBackdrop {
 
 /** Quads of the caller's, and how they meet the sky behind them — one submission's worth. */
 data class SkyShapes(val quads: List<SkyQuad>, val blend: SkyBlend)
+
+/** Shows a level's bodies otherwise than its sky says — see [LevelRendering.bodyLooks]. */
+fun interface LevelBodyLooks {
+    /** How bodies of [level]'s [spec] are shown otherwise this frame, by their index in [spec]; empty to leave them. */
+    fun looksFor(level: ClientLevel, spec: SkySpec): Map<Int, BodyLook>
+}
+
+/**
+ * A body shown otherwise than its sky says: not at all where [isHidden], else [sizeScale] times its size, in [tint] if
+ * given, and rolled [rollDegrees] about the line of sight, so a square stands as a diamond at 45.
+ */
+data class BodyLook(val isHidden: Boolean = false, val sizeScale: Float = 1.0f, val tint: Rgba? = null, val rollDegrees: Float = 0.0f) {
+    companion object {
+        val HIDDEN = BodyLook(isHidden = true)
+    }
+}
 
 /**
  * Everything vanilla knows at the instant it is about to paint the horizon.

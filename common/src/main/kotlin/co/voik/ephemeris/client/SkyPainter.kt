@@ -95,8 +95,11 @@ object SkyPainter {
     ): Boolean {
         val look = LevelLooks.of(level.dimension()) ?: return false
         val spec = look.sky
-        // Vanilla's sky with a turning colour in it is one vanilla cannot draw.
-        if (spec.isOrdinary && !look.cycles.turnsTheSky) return false
+        // Vanilla's sky with a turning colour in it is one vanilla cannot draw, and so is one with a body shown
+        // otherwise than its sky says.
+        val shownOtherwise = LevelRendering.bodyLooksFor(level, spec)
+        val vanillaCanDrawIt = spec.isOrdinary && !look.cycles.turnsTheSky && shownOtherwise.isEmpty()
+        if (vanillaCanDrawIt) return false
         val gameTime = level.gameTime
 
         val clockTime = level.defaultClockTime
@@ -142,7 +145,7 @@ object SkyPainter {
         val eclipse = LevelDaylight.eclipseOf(look, clockTime)
         val turning = Turning(look.cycles, gameTime)
         val starsShowing = if (stars.count > 0) visibility / VANILLAS_BRIGHTEST_STARS else 0.0f
-        drawBodies(canvas, camera, spec, clockTime, sunAngle, moonAngle, moonPhase, rainBrightness, look.rules, skyLit, eclipse, turning, starsShowing)
+        drawBodies(canvas, camera, spec, clockTime, sunAngle, moonAngle, moonPhase, rainBrightness, look.rules, skyLit, eclipse, turning, starsShowing, shownOtherwise)
         eclipse?.let { drawDiamondRing(canvas, spec, it, clockTime) }
         return true
     }
@@ -244,6 +247,7 @@ object SkyPainter {
         eclipse: Eclipse?,
         turning: Turning,
         starsShowing: Float,
+        shownOtherwise: Map<Int, BodyLook>,
     ) {
         // Sorted by where each body is *now*: a path that swells and shrinks changes which body is in
         // front, and the sky pass writes no depth, so order is the only thing that decides.
@@ -252,11 +256,14 @@ object SkyPainter {
         for (index in farthestFirst) {
             val body = spec.bodies[index]
             val sprite = body.appearance as? Appearance.Sprite ?: continue
+            val otherwise = shownOtherwise[index]
+            if (otherwise?.isHidden == true) continue
+            val size = sprite.angularSize * (otherwise?.sizeScale ?: 1.0f)
             val shape = sprite.shapes[shapeIndexOf(body, sprite, clockTime, moonPhase, firstSun)]
             // Vanilla adds both its sun and its moon, and its sprites have no alpha to cover with — see
             // `Blending`, which is why this is the body's own choice and why the default is to add.
             val adds = body.blending == Blending.ADDS
-            val own = turning.bodyAt(index, sprite.tint)
+            val own = turning.bodyAt(index, otherwise?.tint ?: sprite.tint)
             val lit = if (adds) own.dimmed(LUMINOUS_ADDS) else own
             val plain = lit.dimmed(1.0f - body.dimming * DIMMEST_DISC)
             val altitude = body.path.altitudeAt(clockTime)
@@ -273,18 +280,19 @@ object SkyPainter {
             val survives = survivesTheAir * rainBrightness
             val tint = if (adds) plain.copy(alpha = plain.alpha * rainBrightness) else plain.dimmed(survives)
             val veil = if (adds) Rgba.CLEAR else airOver(camera, altitude, (1.0f - survives) * plain.alpha)
-            val orientation = facingOf(body, clockTime, sunAngle, moonAngle)
+            val rolled = Math.toRadians((otherwise?.rollDegrees ?: 0.0f).toDouble()).toFloat()
+            val orientation = facingOf(body, clockTime, sunAngle, moonAngle).rotateY(rolled)
             val distance = body.path.distanceAt(clockTime)
             val corona = sprite.corona
             if (adds && body.dimming > 0.0f && starsShowing > 0.0f) {
                 val cover = airOver(camera, altitude, (starsShowing / STARS_A_DIM_DISC_HIDES_WHOLLY).coerceAtMost(1.0f))
-                coverBehind(canvas, sprite, shape, orientation, distance, cover)
+                coverBehind(canvas, sprite, size, shape, orientation, distance, cover)
             }
             canvas.drawBody(
                 shape = shape,
                 orientation = orientation,
                 distance = distance,
-                angularSize = sprite.angularSize,
+                angularSize = size,
                 tint = tint,
                 veil = veil,
                 emitsOwnLight = adds,
@@ -293,7 +301,7 @@ object SkyPainter {
             )
             // Over the body, so a ray's root lies across its rim rather than under it.
             if (corona != null) {
-                canvas.drawCorona(orientation, distance, sprite.angularSize, corona.raysAt(clockTime), corona.colour, tint.alpha)
+                canvas.drawCorona(orientation, distance, size, corona.raysAt(clockTime), corona.colour, tint.alpha)
             }
             if (eclipse != null && eclipse.sun == index) {
                 drawEclipseCorona(canvas, sprite, eclipse, orientation, distance, clockTime)
@@ -302,7 +310,7 @@ object SkyPainter {
                 val isAMoon = body.phase != null
                 val halo = body.glare * (if (isAMoon) MOON_HALO else GLARE_HALO) * rainBrightness
                 val reach = if (isAMoon) MOON_HALO_REACH else SkyCanvas.ECLIPSE_REACH
-                val disc = sprite.angularSize * sprite.discShare
+                val disc = size * sprite.discShare
                 canvas.drawEclipseCorona(orientation, distance, disc, plain.copy(alpha = 1.0f), halo, seed = index.toLong(), reach = reach)
             }
         }
@@ -317,16 +325,17 @@ object SkyPainter {
     private fun coverBehind(
         canvas: SkyCanvas,
         sprite: Appearance.Sprite,
+        angularSize: Float,
         shape: Identifier,
         orientation: Quaternionf,
         distance: Float,
         cover: Rgba,
     ) {
         if (sprite.discShare >= 1.0f) {
-            canvas.drawBody(shape, orientation, distance, sprite.angularSize, cover, Rgba.CLEAR, emitsOwnLight = false, palette = null, glowStrength = 0.0f)
+            canvas.drawBody(shape, orientation, distance, angularSize, cover, Rgba.CLEAR, emitsOwnLight = false, palette = null, glowStrength = 0.0f)
             return
         }
-        val halfDisc = sprite.angularSize * sprite.discShare
+        val halfDisc = angularSize * sprite.discShare
         fun corner(across: Float, along: Float) = SkyCorner(Vector3f(across * halfDisc, distance, along * halfDisc).rotate(orientation), cover)
         canvas.drawShapes(listOf(SkyQuad(corner(-1.0f, -1.0f), corner(1.0f, -1.0f), corner(1.0f, 1.0f), corner(-1.0f, 1.0f))), SkyBlend.SHADE)
     }
@@ -402,13 +411,17 @@ object SkyPainter {
      * [co.voik.ephemeris.sky.LevelClock.forTrack]'s doing — a lit-as hour may leap and a position may not.
      */
     /**
-      * Where the body is, rolled about the line of sight so its sprite lies level on the horizon.
-      *
-      * **The roll is read at the level's own clock even for a body taking vanilla's angle.** The two agree
-      * where it matters: only vanilla's own great circle claims that angle, and such a path is level with no
-      * roll at all at every tick, so there is nothing for the two clocks to disagree about.
-      */
-    private fun facingOf(
+     * Where the body is, rolled about the line of sight so its sprite lies level on the horizon: **the orientation
+     * its sprite is drawn with**, which [SkyCanvas.drawBody] is given.
+     *
+     * Public so that what is drawn about a body — an outline, a cover, something hung beside it — lines up with
+     * its square exactly, at [CelestialPath.distanceAt] and its sprite's own angular size.
+     *
+     * **The roll is read at the level's own clock even for a body taking vanilla's angle.** The two agree
+     * where it matters: only vanilla's own great circle claims that angle, and such a path is level with no
+     * roll at all at every tick, so there is nothing for the two clocks to disagree about.
+     */
+    fun facingOf(
         body: CelestialBody,
         clockTime: Long,
         sunAngle: Float,
