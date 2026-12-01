@@ -205,8 +205,22 @@ interface SkyCanvas {
      *
      * [timeTicks] drives the fold and carries no partial tick, as [drawStarfield]'s does not — the motion is
      * far slower than a frame and a fraction added to a counter that may not have moved ratchets.
+     *
+     * [agitation] is how violently it is doing it, nought for an ordinary display: above that it hangs more curtains,
+     * still near parallel, out to further distances so they run all the way to the horizon, the further the longer;
+     * they burn more steadily, snake harder, and bright streaks fall down their rays. It changes the shape and never
+     * the clock, so a display easing into it never jumps; a display that should move faster is given a faster
+     * [timeTicks] by its caller. Its streaks fall straight down, or, given [streaksFrom], a direction in the sky, run
+     * out across each curtain away from it, as though flung from there.
      */
-    fun drawAurora(aurora: Aurora, strength: Float, timeTicks: Long, turned: Turned = Turned.NOT)
+    fun drawAurora(
+        aurora: Aurora,
+        strength: Float,
+        timeTicks: Long,
+        turned: Turned = Turned.NOT,
+        agitation: Float = 0.0f,
+        streaksFrom: Vector3fc? = null,
+    )
 
     /**
      * A bow of [Rainbow.radiusDegrees] standing opposite a light at [lightAltitudeDegrees] and

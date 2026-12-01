@@ -14,7 +14,7 @@ layout(location = 1) in vec2 UV0;
 
 layout(std140) uniform AuroraInfo {
     // x: how present this curtain is, 0..1.  y: the folded time it is read at.
-    // z: what share of its length actually glows.  w: unused.
+    // z: what share of its length actually glows.  w: how agitated it is, 0..1, read in the fragment stage.
     vec4 Shape;
     // x: how far the sheet snakes, in kilometres.  y: how fine the rays are.
     // z: this curtain's own phase.  w: how fast a column's own brightness surges, read in the fragment stage.
@@ -22,8 +22,12 @@ layout(std140) uniform AuroraInfo {
     // x: how far away the arc stands.  y: half its length.  z: the altitude it starts at.
     // w: the altitude it reaches. All in kilometres.
     vec4 Arc;
-    // x: how far the crown leans past the hem, in kilometres. The rest is spare.
+    // x: how far the crown leans past the hem, in kilometres. y, z: how its colours are turned, read in the
+    // fragment stage. w: how far an agitated display's streaks have fallen, likewise.
     vec4 Lean;
+    // xy: which way an agitated display's streaks point, across the sheet and up it, toward where they are flung
+    // from; they fall away from there. zw spare.
+    vec4 Streaks;
 };
 
 layout(location = 0) out vec2 acrossTheSheet;

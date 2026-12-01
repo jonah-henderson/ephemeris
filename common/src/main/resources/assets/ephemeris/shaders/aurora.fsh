@@ -11,8 +11,12 @@ layout(std140) uniform AuroraInfo {
     vec4 Fold;
     vec4 Arc;
     // x: how far the crown leans past the hem, in kilometres. y: how far round the wheel its colours have turned,
-    // z: how far a pale colour is tinged toward that turn's hue (`HueCycle`). w is spare.
+    // z: how far a pale colour is tinged toward that turn's hue (`HueCycle`). w: how far an agitated display's
+    // streaks have fallen, on the fold's clock (`Blaze3dSkyCanvas.FALL_RATE`).
     vec4 Lean;
+    // xy: which way an agitated display's streaks point, across the sheet and up it, toward where they are flung
+    // from; they fall away from there. zw spare.
+    vec4 Streaks;
 };
 
 // The colour ramp, crown at 0 and hem at 1, already interpolated between the stops it was built from —
@@ -65,6 +69,17 @@ const float PATCH_ALONG = 3.5;
 const float PATCH_THROUGH_TIME = 0.04;
 const float FLARE_ALONG = 11.0;
 
+// An agitated display's streaks falling across its sheet: how long and how wide the field's cells are along and
+// across them, in kilometres, so a streak stands a few kilometres wide however long the curtain, how narrow a band of
+// the field lights one, how dim the rays fall between them, and the field's repeat down the fall, which is the fold's
+// wrap times `Blaze3dSkyCanvas.FALL_RATE`.
+const float FALL_ALONG_KM = 30.0;
+const float FALL_ACROSS_KM = 2.5;
+const float FALL_FROM = 0.62;
+const float FALL_TO = 0.82;
+const float BETWEEN_FALLS = 0.45;
+const float FALL_PERIOD = 2000.0;
+
 /**
  * How high the column at this point along the arc reaches, `SHORTEST_REACH..1`.
  *
@@ -108,6 +123,23 @@ float raysAt(float along, float drifted, float fineness, float phase) {
  *
  * Walked faster through time than anything else for exactly that reason.
  */
+/**
+ * How an agitated display's rays burn where streaks are falling down them, around 1: dimmer between the streaks and
+ * brighter on them, by how agitated it is ([Shape.w]). The field is read in kilometres across the sheet, along the
+ * way the streaks point ([Streaks.xy]) and across it, so they are a few kilometres wide and as long as they come;
+ * it slides away from where they point as [Lean.w] grows.
+ */
+float fallingAt(float along, float up, float fineness, float phase) {
+    float agitation = Shape.w;
+    if (agitation <= 0.0) return 1.0;
+    vec2 km = vec2((along - 0.5) * 2.0 * Arc.y, mix(Arc.z, Arc.w, up));
+    vec2 toward = Streaks.xy;
+    vec2 across = vec2(-toward.y, toward.x);
+    vec2 at = vec2(dot(km, across) / FALL_ACROSS_KM + phase, dot(km, toward) / FALL_ALONG_KM + Lean.w);
+    float streak = smoothstep(FALL_FROM, FALL_TO, ephemerisFbm(at, vec2(NOISE_TILE, FALL_PERIOD), 2));
+    return mix(1.0, BETWEEN_FALLS + (2.0 - BETWEEN_FALLS) * streak, agitation);
+}
+
 float flareAt(float along, float drifted, float phase) {
     vec2 at = vec2(along * FLARE_ALONG + phase * 1.9, drifted * Fold.w);
     float pulse = ephemerisFbm(at, vec2(NOISE_TILE, TIME_WRAP * Fold.w), 3);
@@ -146,7 +178,7 @@ void main() {
     // The rays fade out toward the crown with everything else, so they read as standing *in* the sheet.
     float rays = mix(1.0, raysAt(along, drifted, fineness, phase), RAY_SHARE * crown);
 
-    float alpha = body * rays * ends * flareAt(along, drifted, phase) * strength;
+    float alpha = min(1.0, body * rays * ends * flareAt(along, drifted, phase) * fallingAt(along, up, fineness, phase) * strength);
     if (alpha <= 0.0) discard;
 
     // Crown at 0, hem at 1 — the order the colours were written in, so what the ramp holds and what a report

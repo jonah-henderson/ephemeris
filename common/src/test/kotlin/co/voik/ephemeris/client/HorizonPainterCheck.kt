@@ -100,7 +100,14 @@ class HorizonPainterCheck : FunSpec({
 
         override fun drawCloudDeck(deck: co.voik.ephemeris.sky.CloudDeck, eye: Vec3, timeTicks: Double) = Unit
 
-        override fun drawAurora(aurora: co.voik.ephemeris.sky.Aurora, strength: Float, timeTicks: Long, turned: Turned) = Unit
+        override fun drawAurora(
+            aurora: co.voik.ephemeris.sky.Aurora,
+            strength: Float,
+            timeTicks: Long,
+            turned: Turned,
+            agitation: Float,
+            streaksFrom: org.joml.Vector3fc?,
+        ) = Unit
 
         override fun drawRainbow(
             rainbow: co.voik.ephemeris.sky.Rainbow,

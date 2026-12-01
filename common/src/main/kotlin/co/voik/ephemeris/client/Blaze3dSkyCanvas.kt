@@ -9,6 +9,7 @@ import co.voik.ephemeris.sky.Corona
 import co.voik.ephemeris.sky.HorizonFan
 import co.voik.ephemeris.sky.Palette
 import co.voik.ephemeris.sky.Rainbow
+import kotlin.math.abs
 import kotlin.math.pow
 import kotlin.math.cos
 import kotlin.math.sin
@@ -42,7 +43,9 @@ import net.minecraft.util.Mth
 import net.minecraft.world.phys.Vec3
 import org.joml.Matrix4f
 import org.joml.Quaternionf
+import org.joml.Vector2f
 import org.joml.Vector3f
+import org.joml.Vector3fc
 import org.joml.Vector4f
 import org.joml.Vector4fc
 import java.util.Optional
@@ -404,6 +407,33 @@ object Blaze3dSkyCanvas : SkyCanvas {
      */
     private const val BETWEEN_CURTAINS = 4.0f
 
+    /** How many more curtains an agitated display hangs at full agitation, and the most it ever hangs. */
+    private const val AGITATED_EXTRA_CURTAINS = 10
+    private const val MOST_AGITATED_CURTAINS = Aurora.MOST_CURTAINS + AGITATED_EXTRA_CURTAINS
+
+    /** How agitated a display is by the time its last extra curtain has come in. */
+    private const val ALL_EXTRAS_IN_BY = 0.6f
+
+    /** The planet's radius, in kilometres, whose curve sinks an agitated display's furthest curtains: Earth's. */
+    private const val PLANET_RADIUS_KM = 6371.0f
+
+    /** How much further off an agitated display's furthest curtain stands, and how much longer its arcs run for it. */
+    private const val AGITATED_FARTHER = 1.0f
+    private const val LONGER_WITH_DISTANCE = 1.0f
+
+    /** How much of a curtain's dying away an agitated display takes back, so more of the sky stays lit. */
+    private const val AGITATED_STEADINESS = 0.6f
+
+    /** How much harder an agitated display's curtains snake, and how much longer they run, at full agitation. */
+    private const val AGITATED_SNAKING = 1.5f
+    private const val AGITATED_LENGTHENING = 1.5f
+
+    /**
+     * How fast the streaks of an agitated display fall, against the fold's clock. **A whole number**, so the fall
+     * wraps exactly where the fold does and `aurora.fsh`'s field tiles across it.
+     */
+    private const val FALL_RATE = 2.0
+
     /** How much shorter a later arc may be than the first, so they are not clones. */
     private const val CURTAIN_VARIANCE = 0.35f
 
@@ -411,7 +441,7 @@ object Blaze3dSkyCanvas : SkyCanvas {
     private const val CURTAIN_STRIDE = 0.618f
 
     /** Four `vec4`s, matching `AuroraInfo` in the shaders. */
-    private const val AURORA_INFO_BYTES = 4 * 4 * Float.SIZE_BYTES
+    private const val AURORA_INFO_BYTES = 5 * 4 * Float.SIZE_BYTES
 
     /**
      * How many steps the ramp is baked into.
@@ -441,12 +471,20 @@ object Blaze3dSkyCanvas : SkyCanvas {
      */
     private const val PALETTE_STEPS = 256
 
-    private val auroraInfo: MappableRingBuffer by lazy {
-        MappableRingBuffer(
-            { "Ephemeris aurora UBO" },
-            GpuBuffer.USAGE_UNIFORM or GpuBuffer.USAGE_MAP_WRITE,
-            AURORA_INFO_BYTES,
-        )
+    /**
+     * **One ring per curtain**, each turned once a curtain is drawn. A ring is vanilla's three buffers, and a single
+     * ring turned per curtain came back round on a buffer the same frame had written once a display showed more than
+     * three curtains, which the GPU refuses to wait on. A ring per curtain holds a whole display a frame, and a second
+     * one drawn over it, such as another mod's.
+     */
+    private val auroraInfo: List<MappableRingBuffer> by lazy {
+        List(MOST_AGITATED_CURTAINS) { curtain ->
+            MappableRingBuffer(
+                { "Ephemeris aurora UBO, curtain $curtain" },
+                GpuBuffer.USAGE_UNIFORM or GpuBuffer.USAGE_MAP_WRITE,
+                AURORA_INFO_BYTES,
+            )
+        }
     }
 
     private var curtainBuffer: GpuBuffer? = null
@@ -1497,15 +1535,36 @@ object Blaze3dSkyCanvas : SkyCanvas {
      * into one quarter — and gets its own phase, lean and length besides, so what is drawn several times is
      * never the same curtain twice.
      */
-    override fun drawAurora(aurora: Aurora, strength: Float, timeTicks: Long, turned: Turned) {
+    override fun drawAurora(
+        aurora: Aurora,
+        strength: Float,
+        timeTicks: Long,
+        turned: Turned,
+        agitation: Float,
+        streaksFrom: Vector3fc?,
+    ) {
         if (strength <= NOTHING_TO_DRAW) return
         val ramp = rampOf(aurora.ramp)
         val drifted = wrapped(timeTicks.toDouble() * AURORA_DRIFT, AURORA_TIME_WRAP)
+        val agitated = agitation.coerceIn(0.0f, 1.0f)
         val many = aurora.curtains.coerceIn(1, Aurora.MOST_CURTAINS)
+        fun showingOf(curtain: Int): Float {
+            val swelling = swellOf(curtain, drifted)
+            return strength * (swelling + (1.0f - swelling) * agitated * AGITATED_STEADINESS)
+        }
         for (curtain in 0..<many) {
-            val showing = strength * swellOf(curtain, drifted)
+            val showing = showingOf(curtain)
             if (showing <= NOTHING_TO_DRAW) continue
-            drawOneCurtain(aurora, curtain, many, showing, drifted, ramp, turned)
+            drawOneCurtain(aurora, curtain, standingOff(curtain, many), showing, drifted, ramp, turned, agitated, streaksFrom)
+        }
+        // **An agitated display's extra curtains each have a place of their own**, coming in one after another as it
+        // grows more agitated, so none that is already showing ever moves to make room for the next.
+        for (extra in 0..<AGITATED_EXTRA_CURTAINS) {
+            val comesIn = (agitated / ALL_EXTRAS_IN_BY * AGITATED_EXTRA_CURTAINS - extra).coerceIn(0.0f, 1.0f)
+            val curtain = Aurora.MOST_CURTAINS + extra
+            val showing = showingOf(curtain) * comesIn
+            if (showing <= NOTHING_TO_DRAW) continue
+            drawOneCurtain(aurora, curtain, extraStandingOff(extra), showing, drifted, ramp, turned, agitated, streaksFrom)
         }
     }
 
@@ -1528,11 +1587,13 @@ object Blaze3dSkyCanvas : SkyCanvas {
     private fun drawOneCurtain(
         aurora: Aurora,
         curtain: Int,
-        many: Int,
+        standingOffKm: Float,
         showing: Float,
         drifted: Float,
         ramp: DynamicTexture,
         turned: Turned,
+        agitation: Float,
+        streaksFrom: Vector3fc?,
     ) {
         val modelViewStack = RenderSystem.getModelViewStack()
         modelViewStack.pushMatrix()
@@ -1542,7 +1603,8 @@ object Blaze3dSkyCanvas : SkyCanvas {
         // the south-west and looks, from inside, like a curtain that is merely somewhere else.
         // Each curtain crosses at its own slight angle to the last, so several arcs do not read as one
         // thick one — real ones are near-parallel rather than parallel.
-        val leaning = aurora.bearingDegrees + curtain * BETWEEN_CURTAINS
+        // An agitated display's extra curtains lean as the ordinary ones do, so the whole of it stays near parallel.
+        val leaning = aurora.bearingDegrees + (curtain % Aurora.MOST_CURTAINS) * BETWEEN_CURTAINS
         modelViewStack.rotate(Quaternionf().rotateY(Math.toRadians(-leaning.toDouble()).toFloat()))
 
         val transforms = RenderSystem.getDynamicUniforms().writeTransform(
@@ -1551,7 +1613,7 @@ object Blaze3dSkyCanvas : SkyCanvas {
             Vector3f(),
             Matrix4f(),
         )
-        writeAuroraInfo(aurora, curtain, many, showing, drifted, turned)
+        writeAuroraInfo(aurora, curtain, standingOffKm, showing, drifted, turned, agitation, streakingIn(leaning, streaksFrom))
         val quadIndices = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS)
 
         val pass = renderPass("Ephemeris aurora")
@@ -1565,7 +1627,7 @@ object Blaze3dSkyCanvas : SkyCanvas {
             pass.setPipeline(RenderSystem.getCompiledPipeline(AURORA_PIPELINE))
             RenderSystem.bindDefaultUniforms(pass)
             pass.setUniform("DynamicTransforms", transforms)
-            pass.setUniform("AuroraInfo", auroraInfo.currentBuffer())
+            pass.setUniform("AuroraInfo", auroraInfo[curtain].currentBuffer())
             pass.setUniform("Sampler0", ramp.textureView, ramp.sampler)
             pass.setVertexBuffer(ONLY_VERTEX_BINDING, curtain().slice())
             pass.setIndexBuffer(quadIndices.getBuffer(AURORA_INDICES), quadIndices.type())
@@ -1577,7 +1639,7 @@ object Blaze3dSkyCanvas : SkyCanvas {
                 FROM_THE_FIRST_INSTANCE,
             )
         }
-        auroraInfo.rotate()
+        auroraInfo[curtain].rotate()
 
         modelViewStack.popMatrix()
     }
@@ -1590,21 +1652,41 @@ object Blaze3dSkyCanvas : SkyCanvas {
      * curtain but the first down near the horizon. Equal steps in ratio put them at even heights, which is
      * what the eye reads as a sky filling up.
      */
-    private fun writeAuroraInfo(aurora: Aurora, curtain: Int, many: Int, showing: Float, drifted: Float, turned: Turned) {
+    private fun writeAuroraInfo(
+        aurora: Aurora,
+        curtain: Int,
+        standingOffKm: Float,
+        showing: Float,
+        drifted: Float,
+        turned: Turned,
+        agitation: Float,
+        streaking: Vector2f,
+    ) {
         val phase = curtain * CURTAINS_APART.toFloat()
         val varied = 1.0f - CURTAIN_VARIANCE * ((curtain * CURTAIN_STRIDE) % 1.0f)
-        val away = standingOff(curtain, many) * ELEVATION_REACH.pow(-aurora.elevation.coerceIn(-1.0f, 1.0f))
+        val away = standingOffKm * ELEVATION_REACH.pow(-aurora.elevation.coerceIn(-1.0f, 1.0f))
         // A taller display reaches higher rather than starting lower: where the light *begins* is where the
         // air stops the electrons, which is not a thing a writer moves. Never stubby — the floor is high
         // because a short curtain reads as a ribbon rather than as a modest aurora.
         val reaches = LOWEST_KM + (HIGHEST_KM - LOWEST_KM) * aurora.height.coerceIn(0.5f, 1.0f)
-        auroraInfo.currentBuffer().map(false, true)
+        val snakes = SNAKE_KM * varied * (1.0f + agitation * AGITATED_SNAKING)
+        // An agitated display's further arcs run longer, so they still cross the whole horizon however far off.
+        val further = abs(away) / FURTHEST_ARC_KM
+        val halfLength = LONGEST_ARC_KM * varied * (1.0f + agitation * (AGITATED_LENGTHENING + further * LONGER_WITH_DISTANCE))
+        // How far the streaks have fallen, off the same folded clock as everything else, so a display whose agitation
+        // eases up or down sees them fall no faster for it — only brighter.
+        val fallen = wrapped(drifted.toDouble() * FALL_RATE, AURORA_TIME_WRAP * FALL_RATE)
+        // An agitated display reaches far enough that the planet's curve takes the feet of its furthest curtains below
+        // the horizon, so they rise out of it rather than all ending along one line.
+        val sunk = agitation * away * away / (2.0f * PLANET_RADIUS_KM)
+        auroraInfo[curtain].currentBuffer().map(false, true)
             .use { view ->
                 Std140Builder.intoBuffer(view.data())
-                    .putVec4(showing, drifted, aurora.breadth.coerceIn(0.05f, 1.0f), 0.0f)
-                    .putVec4(SNAKE_KM * varied, AURORA_RAY_FINENESS, phase, AURORA_FLARE_RATE)
-                    .putVec4(away, LONGEST_ARC_KM * varied, LOWEST_KM, reaches)
-                    .putVec4(LEAN_KM * varied, turned.turn, turned.tinge, 0.0f)
+                    .putVec4(showing, drifted, aurora.breadth.coerceIn(0.05f, 1.0f), agitation.coerceAtMost(1.0f))
+                    .putVec4(snakes, AURORA_RAY_FINENESS, phase, AURORA_FLARE_RATE)
+                    .putVec4(away, halfLength, LOWEST_KM - sunk, reaches - sunk)
+                    .putVec4(LEAN_KM * varied, turned.turn, turned.tinge, fallen)
+                    .putVec4(streaking.x, streaking.y, 0.0f, 0.0f)
             }
     }
 
@@ -1621,6 +1703,32 @@ object Blaze3dSkyCanvas : SkyCanvas {
         // correct for somebody watching the oval from outside it, and not what standing *underneath* one
         // looks like. Inside, arcs run past you on both hands (Jonah, 2026-08-30, walked).
         return if (curtain % 2 == 0) away else -away
+    }
+
+    /**
+     * Which way across a curtain leaning [leaningDegrees] its streaks point toward [from], as a unit direction in the
+     * sheet, along it and up it: the direction in the sky laid onto the sheet's own plane. Straight up — so falling
+     * straight down — where none is given, or where it looks straight through the sheet.
+     */
+    private fun streakingIn(leaningDegrees: Float, from: Vector3fc?): Vector2f {
+        if (from == null) return Vector2f(0.0f, 1.0f)
+        val alongTheSheet = Vector3f(1.0f, 0.0f, 0.0f).rotateY(Math.toRadians(-leaningDegrees.toDouble()).toFloat())
+        val inTheSheet = Vector2f(from.dot(alongTheSheet), from.y())
+        return if (inTheSheet.lengthSquared() < STRAIGHT_THROUGH) Vector2f(0.0f, 1.0f) else inTheSheet.normalize()
+    }
+
+    /** How small a direction laid onto a sheet may be before it is taken as looking straight through it. */
+    private const val STRAIGHT_THROUGH = 1e-4f
+
+    /**
+     * How far off an agitated display's [extra]th extra curtain stands, in kilometres: spread from near overhead out past
+     * the furthest ordinary one, geometrically, in between the ordinary ones' places and on alternating sides.
+     */
+    private fun extraStandingOff(extra: Int): Float {
+        val share = (extra + 0.5f) / AGITATED_EXTRA_CURTAINS
+        val furthest = FURTHEST_ARC_KM * (1.0f + AGITATED_FARTHER)
+        val away = NEAREST_ARC_KM * Math.pow((furthest / NEAREST_ARC_KM).toDouble(), share.toDouble()).toFloat()
+        return if (extra % 2 == 0) -away else away
     }
 
     /**
