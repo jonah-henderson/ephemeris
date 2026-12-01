@@ -121,10 +121,12 @@ public class SkyRendererMixin {
         LevelRendering.INSTANCE.drawBackdrops();
         LevelRendering.INSTANCE.releaseBackdrops();
         LevelRendering.INSTANCE.drawSky(moment);
-        LevelRendering.INSTANCE.drawSkyOverlays(moment);
+        // The underside before the overlays, as vanilla's own sky has it when it draws its disc and the overlays go on
+        // after at its tail: drawn after, it cut everything an overlay hung low along its edge.
         if (moment.getUndersideShowing()) {
             Blaze3dSkyCanvas.INSTANCE.drawUnderside(UNDER_THE_WORLD);
         }
+        LevelRendering.INSTANCE.drawSkyOverlays(moment);
         callback.cancel();
     }
 
