@@ -5,6 +5,7 @@ import net.minecraft.server.MinecraftServer
 import net.minecraft.server.level.ServerLevel
 import net.minecraft.server.level.ServerPlayer
 import net.neoforged.neoforge.common.NeoForge
+import net.neoforged.neoforge.common.world.chunk.ForcedChunkManager
 import net.neoforged.neoforge.event.level.LevelEvent
 import net.neoforged.neoforge.network.PacketDistributor
 import net.neoforged.neoforge.network.registration.NetworkRegistry
@@ -37,6 +38,13 @@ class NeoForgeRuntimeLevelPlatform : RuntimeLevelPlatform {
         server.markWorldsDirty()
         NeoForge.EVENT_BUS.post(LevelEvent.Load(level))
     }
+
+    /**
+     * Mods' chunk loaders, which NeoForge keeps apart from vanilla's forced chunks. Marked internal too, and called for
+     * the same reason: NeoForge does this only for the levels there are as the server starts.
+     */
+    override fun chunksHeldAgain(level: ServerLevel) =
+        ForcedChunkManager.activateAllDeactivatedTickets(level, level.chunkSource.ticketStorage)
 
     @Suppress("DEPRECATION")
     override fun levelClosing(server: MinecraftServer, level: ServerLevel) {

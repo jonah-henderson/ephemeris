@@ -86,7 +86,20 @@ object RuntimeLevels {
         // from here.
         RuntimeLevelPlatform.of().levelOpened(server, level)
         RuntimeLevelEvents.opened(level)
+        holdItsChunksAgain(level)
         return level
+    }
+
+    /**
+     * Holds loaded again the chunks [level] was saved holding: those `/forceload` keeps, and those other mods do.
+     *
+     * A level reads its tickets back put aside, and vanilla takes them up as the server starts, for the levels there are
+     * by then. One opened later keeps them aside for good, saved every time and never acted on. Last, so that whatever
+     * hears of a level opening has heard before any of its chunks load, as at boot.
+     */
+    private fun holdItsChunksAgain(level: ServerLevel) {
+        level.chunkSource.ticketStorage.activateAllDeactivatedTickets()
+        RuntimeLevelPlatform.of().chunksHeldAgain(level)
     }
 
     /**

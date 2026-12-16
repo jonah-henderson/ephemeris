@@ -39,7 +39,10 @@ interface RuntimeLevelPlatform {
     /** Called on the server thread immediately after a level has joined the map. */
     fun levelOpened(server: MinecraftServer, level: ServerLevel)
 
-    /** And immediately before one leaves it, while it is still usable. */
+    /** Called once the chunks vanilla saved [level] holding loaded are held again, for a loader that keeps more of its own. */
+    fun chunksHeldAgain(level: ServerLevel) = Unit
+
+    /** Called on the server thread immediately before one leaves it, while it is still usable. */
     fun levelClosing(server: MinecraftServer, level: ServerLevel)
 
     /**
