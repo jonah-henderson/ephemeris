@@ -63,6 +63,23 @@ public abstract class ServerLevelMixin {
     }
 
     /**
+     * Opens a level under its own weather, where it has some.
+     *
+     * <p>The constructor sets the rain and thunder a level opens with from the server's schedule rather than from
+     * {@code getWeatherData}, so a level of its own weather opened in the overworld's, which then took five seconds to
+     * fade into its own.
+     */
+    @Redirect(
+            method = "<init>",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lnet/minecraft/server/MinecraftServer;getWeatherData()Lnet/minecraft/world/level/saveddata/WeatherData;"))
+    private WeatherData ephemeris$openUnderOwnWeather(MinecraftServer server) {
+        WeatherData own = LevelWeather.INSTANCE.of((ServerLevel) (Object) this);
+        return own != null ? own : server.getWeatherData();
+    }
+
+    /**
      * Tells only this level's own players that its weather changed.
      *
      * <p><b>Four of the cycle's packets go to everybody, and in vanilla that is right</b>: the start and the
