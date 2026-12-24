@@ -35,7 +35,8 @@ wait behind a runtime level's.
 weather and everything else wait where they were. One rests only once it has had no player, no chunk ticket and
 no chunk loaded for ten seconds, and only past the `keepAwake` most recently used, which a caller sets from its
 own config and which keeps every level awake by default. Asking for a chunk in a resting level wakes it on the
-next tick. `isResting` lets a caller skip its own per-level work for one.
+next tick. Between ticks the server asks every level for chunk work, once for each task it runs, and a resting one is
+left out of that too, or a couple of hundred empty levels would slow every chunk loaded anywhere. `isResting` lets a caller skip its own per-level work for one.
 
 ### How it works, and why that matters
 
