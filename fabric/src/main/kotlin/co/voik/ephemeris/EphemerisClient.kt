@@ -21,7 +21,6 @@ import co.voik.ephemeris.sky.LevelLookPayload
 import co.voik.ephemeris.sky.LevelLooks
 import co.voik.ephemeris.sky.LevelWind
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents
-import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking
 import net.minecraft.client.renderer.item.properties.numeric.RangeSelectItemModelProperties
 
@@ -46,7 +45,7 @@ fun initClient() {
     HudElementRegistry.addFirst(SunGlare.ID, SunGlare::draw)
 
     // Forgotten on disconnect: these keys mean nothing on the next server and an id can be reused.
-    ClientPlayConnectionEvents.DISCONNECT.register { _, _ ->
+    ServerLeft.whenLeft {
         LevelLooks.forgetAll()
         LevelClocks.forgetWhatWasTold()
         LevelWind.forgetTheClients()
