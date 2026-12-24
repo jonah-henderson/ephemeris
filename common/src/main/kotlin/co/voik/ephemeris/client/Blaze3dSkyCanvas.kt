@@ -15,7 +15,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 import com.mojang.renderpearl.api.pipeline.PrimitiveTopology
 import com.mojang.renderpearl.api.buffers.GpuBuffer
-import com.mojang.blaze3d.buffers.Std140Builder
+import com.mojang.renderpearl.api.buffers.GpuBufferSlice
 import com.mojang.renderpearl.api.pipeline.BindGroupLayout
 import com.mojang.renderpearl.api.pipeline.BlendFunction
 import com.mojang.renderpearl.api.pipeline.ColorTargetState
@@ -29,7 +29,6 @@ import com.mojang.blaze3d.vertex.BufferBuilder
 import com.mojang.blaze3d.vertex.ByteBufferBuilder
 import com.mojang.blaze3d.vertex.DefaultVertexFormat
 import net.minecraft.client.Minecraft
-import net.minecraft.client.renderer.MappableRingBuffer
 import net.minecraft.client.renderer.BindGroupLayouts
 import net.minecraft.client.renderer.RenderPipelines
 import com.mojang.blaze3d.platform.NativeImage
@@ -173,16 +172,10 @@ object Blaze3dSkyCanvas : SkyCanvas {
     /** Where the twinkle may wrap without jumping — see [TWINKLE_RATES]. */
     private const val TWINKLE_PERIOD = FULL_CIRCLE_RADIANS / SLOWEST_TWINKLE_RATE
 
-    private val starfieldInfo: MappableRingBuffer by lazy {
-        MappableRingBuffer(
-            { "Ephemeris starfield UBO" },
-            GpuBuffer.USAGE_UNIFORM or GpuBuffer.USAGE_MAP_WRITE,
-            STARFIELD_INFO_BYTES,
-        )
-    }
-
     /** One `vec4`, matching `StarfieldInfo` in the shaders. */
     private const val STARFIELD_INFO_BYTES = 4 * Float.SIZE_BYTES
+
+    private val starfieldInfo = UniformsPerDraw("Ephemeris starfield UBO", STARFIELD_INFO_BYTES)
 
     /**
      * Needs no registration: Blaze3D compiles a pipeline on first use, reading shaders through
@@ -440,7 +433,7 @@ object Blaze3dSkyCanvas : SkyCanvas {
     /** An irrational-ish step, so the variation does not repeat every few curtains. */
     private const val CURTAIN_STRIDE = 0.618f
 
-    /** Four `vec4`s, matching `AuroraInfo` in the shaders. */
+    /** Five `vec4`s, matching `AuroraInfo` in the shaders. */
     private const val AURORA_INFO_BYTES = 5 * 4 * Float.SIZE_BYTES
 
     /**
@@ -471,21 +464,7 @@ object Blaze3dSkyCanvas : SkyCanvas {
      */
     private const val PALETTE_STEPS = 256
 
-    /**
-     * **One ring per curtain**, each turned once a curtain is drawn. A ring is vanilla's three buffers, and a single
-     * ring turned per curtain came back round on a buffer the same frame had written once a display showed more than
-     * three curtains, which the GPU refuses to wait on. A ring per curtain holds a whole display a frame, and a second
-     * one drawn over it, such as another mod's.
-     */
-    private val auroraInfo: List<MappableRingBuffer> by lazy {
-        List(MOST_AGITATED_CURTAINS) { curtain ->
-            MappableRingBuffer(
-                { "Ephemeris aurora UBO, curtain $curtain" },
-                GpuBuffer.USAGE_UNIFORM or GpuBuffer.USAGE_MAP_WRITE,
-                AURORA_INFO_BYTES,
-            )
-        }
-    }
+    private val auroraInfo = UniformsPerDraw("Ephemeris aurora UBO", AURORA_INFO_BYTES)
 
     private var curtainBuffer: GpuBuffer? = null
 
@@ -513,16 +492,17 @@ object Blaze3dSkyCanvas : SkyCanvas {
     private const val BOTTOM_BRIGHTNESS = 0.72f
     private const val SIDE_BRIGHTNESS = 0.84f
 
-    private val deckInfo: MappableRingBuffer by lazy {
-        MappableRingBuffer(
-            { "Ephemeris cloud deck UBO" },
-            GpuBuffer.USAGE_UNIFORM or GpuBuffer.USAGE_MAP_WRITE,
-            DECK_INFO_BYTES,
-        )
-    }
-
-    /** Four `vec4`s, matching `DeckInfo` in the shaders. */
+    /** Five `vec4`s, matching `DeckInfo` in the shaders. */
     private const val DECK_INFO_BYTES = 5 * 4 * Float.SIZE_BYTES
+
+    private val deckInfo = UniformsPerDraw("Ephemeris cloud deck UBO", DECK_INFO_BYTES)
+
+    /** Ends the frame for every uniform block written in it. Once a frame, however many views it drew, outside any pass. */
+    @JvmStatic
+    fun endFrame() {
+        listOf(starfieldInfo, auroraInfo, coronaInfo, deckInfo).forEach(UniformsPerDraw::endFrame)
+        readiedDecks.clear()
+    }
 
     private var slabBuffer: GpuBuffer? = null
 
@@ -1090,8 +1070,8 @@ object Blaze3dSkyCanvas : SkyCanvas {
         )
         val ownPlace = wrapped(seed * CORONA_SEED_STRIDE, CORONA_NOISE_SPAN)
         val equator = wrapped(seed * GOLDEN_TURN, FULL_TURN) * FULL_TURN_RADIANS
-        coronaInfo.currentBuffer().map(false, true).use { view ->
-            Std140Builder.intoBuffer(view.data())
+        val uniforms = coronaInfo.write { block ->
+            block
                 .putVec4(ONE_WHOLE / (ECLIPSE_CORONA_SPAN * reach), strength, ownPlace, equator)
                 .putVec4(reach, 0.0f, 0.0f, 0.0f)
         }
@@ -1101,12 +1081,11 @@ object Blaze3dSkyCanvas : SkyCanvas {
             pass.setPipeline(RenderSystem.getCompiledPipeline(ECLIPSE_CORONA_PIPELINE))
             RenderSystem.bindDefaultUniforms(pass)
             pass.setUniform("DynamicTransforms", transforms)
-            pass.setUniform("CoronaInfo", coronaInfo.currentBuffer())
+            pass.setUniform("CoronaInfo", uniforms)
             pass.setVertexBuffer(ONLY_VERTEX_BINDING, coronaQuad().slice())
             pass.setIndexBuffer(quadIndices.getBuffer(QUAD_INDICES), quadIndices.type())
             pass.drawIndexed(QUAD_INDICES, ONE_INSTANCE, FROM_THE_FIRST_INDEX, NO_VERTEX_OFFSET, FROM_THE_FIRST_INSTANCE)
         }
-        coronaInfo.rotate()
 
         modelViewStack.popMatrix()
     }
@@ -1146,9 +1125,7 @@ object Blaze3dSkyCanvas : SkyCanvas {
     private const val GOLDEN_TURN = 0.618034
     private const val FULL_TURN = 1.0
 
-    private val coronaInfo: MappableRingBuffer by lazy {
-        MappableRingBuffer({ "Ephemeris eclipse corona UBO" }, GpuBuffer.USAGE_UNIFORM or GpuBuffer.USAGE_MAP_WRITE, CORONA_INFO_BYTES)
-    }
+    private val coronaInfo = UniformsPerDraw("Ephemeris eclipse corona UBO", CORONA_INFO_BYTES)
 
     private var coronaQuadBuffer: GpuBuffer? = null
 
@@ -1450,14 +1427,14 @@ object Blaze3dSkyCanvas : SkyCanvas {
             Vector3f(),
             Matrix4f(),
         )
-        writeStarfieldInfo(timeTicks)
+        val uniforms = writeStarfieldInfo(timeTicks)
         val quadIndices = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS)
 
         renderPass("Ephemeris sky stars")?.use { pass ->
             pass.setPipeline(RenderSystem.getCompiledPipeline(STARFIELD_PIPELINE))
             RenderSystem.bindDefaultUniforms(pass)
             pass.setUniform("DynamicTransforms", transforms)
-            pass.setUniform("StarfieldInfo", starfieldInfo.currentBuffer())
+            pass.setUniform("StarfieldInfo", uniforms)
             pass.setVertexBuffer(ONLY_VERTEX_BINDING, field.buffer.slice())
             pass.setIndexBuffer(quadIndices.getBuffer(field.indexCount), quadIndices.type())
             pass.drawIndexed(
@@ -1468,18 +1445,12 @@ object Blaze3dSkyCanvas : SkyCanvas {
                 FROM_THE_FIRST_INSTANCE,
             )
         }
-        starfieldInfo.rotate()
 
         modelViewStack.popMatrix()
     }
 
-    private fun writeStarfieldInfo(timeTicks: Long) {
-        starfieldInfo.currentBuffer().map(false, true)
-            .use { view ->
-                Std140Builder.intoBuffer(view.data())
-                    .putVec4(wrapped(timeTicks.toDouble(), TWINKLE_PERIOD), STAR_TWINKLE_DIP, 0.0f, 0.0f)
-            }
-    }
+    private fun writeStarfieldInfo(timeTicks: Long): GpuBufferSlice =
+        starfieldInfo.write { it.putVec4(wrapped(timeTicks.toDouble(), TWINKLE_PERIOD), STAR_TWINKLE_DIP, 0.0f, 0.0f) }
 
     override fun drawCloudDeck(deck: CloudDeck, eye: Vec3, timeTicks: Double) {
         // Looked up before the stack is touched, so nothing can return between a push and its pop.
@@ -1613,7 +1584,7 @@ object Blaze3dSkyCanvas : SkyCanvas {
             Vector3f(),
             Matrix4f(),
         )
-        writeAuroraInfo(aurora, curtain, standingOffKm, showing, drifted, turned, agitation, streakingIn(leaning, streaksFrom))
+        val uniforms = writeAuroraInfo(aurora, curtain, standingOffKm, showing, drifted, turned, agitation, streakingIn(leaning, streaksFrom))
         val quadIndices = RenderSystem.getSequentialBuffer(PrimitiveTopology.QUADS)
 
         val pass = renderPass("Ephemeris aurora")
@@ -1627,7 +1598,7 @@ object Blaze3dSkyCanvas : SkyCanvas {
             pass.setPipeline(RenderSystem.getCompiledPipeline(AURORA_PIPELINE))
             RenderSystem.bindDefaultUniforms(pass)
             pass.setUniform("DynamicTransforms", transforms)
-            pass.setUniform("AuroraInfo", auroraInfo[curtain].currentBuffer())
+            pass.setUniform("AuroraInfo", uniforms)
             pass.setUniform("Sampler0", ramp.textureView, ramp.sampler)
             pass.setVertexBuffer(ONLY_VERTEX_BINDING, curtain().slice())
             pass.setIndexBuffer(quadIndices.getBuffer(AURORA_INDICES), quadIndices.type())
@@ -1639,7 +1610,6 @@ object Blaze3dSkyCanvas : SkyCanvas {
                 FROM_THE_FIRST_INSTANCE,
             )
         }
-        auroraInfo[curtain].rotate()
 
         modelViewStack.popMatrix()
     }
@@ -1661,7 +1631,7 @@ object Blaze3dSkyCanvas : SkyCanvas {
         turned: Turned,
         agitation: Float,
         streaking: Vector2f,
-    ) {
+    ): GpuBufferSlice {
         val phase = curtain * CURTAINS_APART.toFloat()
         val varied = 1.0f - CURTAIN_VARIANCE * ((curtain * CURTAIN_STRIDE) % 1.0f)
         val away = standingOffKm * ELEVATION_REACH.pow(-aurora.elevation.coerceIn(-1.0f, 1.0f))
@@ -1679,15 +1649,14 @@ object Blaze3dSkyCanvas : SkyCanvas {
         // An agitated display reaches far enough that the planet's curve takes the feet of its furthest curtains below
         // the horizon, so they rise out of it rather than all ending along one line.
         val sunk = agitation * away * away / (2.0f * PLANET_RADIUS_KM)
-        auroraInfo[curtain].currentBuffer().map(false, true)
-            .use { view ->
-                Std140Builder.intoBuffer(view.data())
-                    .putVec4(showing, drifted, aurora.breadth.coerceIn(0.05f, 1.0f), agitation.coerceAtMost(1.0f))
-                    .putVec4(snakes, AURORA_RAY_FINENESS, phase, AURORA_FLARE_RATE)
-                    .putVec4(away, halfLength, LOWEST_KM - sunk, reaches - sunk)
-                    .putVec4(LEAN_KM * varied, turned.turn, turned.tinge, fallen)
-                    .putVec4(streaking.x, streaking.y, 0.0f, 0.0f)
-            }
+        return auroraInfo.write { block ->
+            block
+                .putVec4(showing, drifted, aurora.breadth.coerceIn(0.05f, 1.0f), agitation.coerceAtMost(1.0f))
+                .putVec4(snakes, AURORA_RAY_FINENESS, phase, AURORA_FLARE_RATE)
+                .putVec4(away, halfLength, LOWEST_KM - sunk, reaches - sunk)
+                .putVec4(LEAN_KM * varied, turned.turn, turned.tinge, fallen)
+                .putVec4(streaking.x, streaking.y, 0.0f, 0.0f)
+        }
     }
 
     /**
@@ -2053,7 +2022,6 @@ object Blaze3dSkyCanvas : SkyCanvas {
         }
     }
 
-    /** The deck's parameters, laid out to match `DeckInfo` in the shaders. */
     /**
      * The modelview as it stands, **copied** — never the stack itself.
      *
@@ -2066,9 +2034,10 @@ object Blaze3dSkyCanvas : SkyCanvas {
      */
     private fun modelViewNow(): Matrix4f = RenderSystem.getModelViewMatrixCopy()
 
-    private fun writeDeckInfo(deck: CloudDeck, eye: Vec3, timeTicks: Double, carried: CloudCarry.Carried) {
-        deckInfo.currentBuffer().map(false, true).use { view ->
-            Std140Builder.intoBuffer(view.data())
+    /** The deck's parameters, laid out to match `DeckInfo` in the shaders. */
+    private fun writeDeckInfo(deck: CloudDeck, eye: Vec3, timeTicks: Double, carried: CloudCarry.Carried): GpuBufferSlice =
+        deckInfo.write { block ->
+            block
                 .putVec4(deck.low.red, deck.low.green, deck.low.blue, deck.low.alpha)
                 .putVec4(deck.high.red, deck.high.green, deck.high.blue, deck.high.alpha)
                 .putVec4(
@@ -2085,7 +2054,6 @@ object Blaze3dSkyCanvas : SkyCanvas {
                 )
                 .putVec4(carried.x.toFloat(), carried.z.toFloat(), 0.0f, 0.0f)
         }
-    }
 
     /**
      * The picture a deck is cut from.
@@ -2102,19 +2070,11 @@ object Blaze3dSkyCanvas : SkyCanvas {
         // The picture first: a texture vanilla has not loaded is *uploaded* on first ask, and an upload is
         // one of the things a pass forbids.
         cloudTexture(deck.texture ?: CloudDeck.VANILLA_CLOUDS)
-        writeDeckInfo(deck, eye, timeTicks, carried ?: CloudCarry.Carried(-cloudScroll(timeTicks), 0.0))
-        readiedDecks[deck] = deckInfo.currentBuffer().slice()
-        // Per deck, not per frame: each draw needs its own copy of the uniforms to survive until it runs.
-        deckInfo.rotate()
+        readiedDecks[deck] = writeDeckInfo(deck, eye, timeTicks, carried ?: CloudCarry.Carried(-cloudScroll(timeTicks), 0.0))
     }
 
-    /**
-     * What each deck readied this frame will bind, written afresh every frame.
-     *
-     * A deck a level has stopped asking for keeps an entry here and is never bound again, the painter
-     * iterating the level's *current* decks — so the staleness cannot reach a frame.
-     */
-    private val readiedDecks = mutableMapOf<CloudDeck, com.mojang.renderpearl.api.buffers.GpuBufferSlice>()
+    /** What each deck readied for the view being drawn will bind, emptied as the frame ends. */
+    private val readiedDecks = mutableMapOf<CloudDeck, GpuBufferSlice>()
 
 
     /**

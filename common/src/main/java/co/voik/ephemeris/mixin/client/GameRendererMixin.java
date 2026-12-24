@@ -1,5 +1,6 @@
 package co.voik.ephemeris.mixin.client;
 
+import co.voik.ephemeris.client.Blaze3dSkyCanvas;
 import co.voik.ephemeris.client.CameraShake;
 import co.voik.ephemeris.client.OffscreenLightmap;
 import co.voik.ephemeris.client.TurningTerrain;
@@ -15,8 +16,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
  * Lights a level drawn off-screen by its own lightmap ({@code OffscreenLightmap}) rather than the player's, ends the
- * frame for the turning terrain's uniforms ({@code TurningTerrain.endFrame}), and shakes the view
- * ({@code CameraShake}).
+ * frame for the uniforms of the turning terrain and the sky ({@code TurningTerrain.endFrame},
+ * {@code Blaze3dSkyCanvas.endFrame}), and shakes the view ({@code CameraShake}).
  *
  * <p>The lightmap is a private final field of {@code GameRenderer} with no setter, read by every renderer through
  * these two getters; neither loader has an event for it. Outside an off-screen scope both answer as vanilla does. The
@@ -30,8 +31,9 @@ public class GameRendererMixin {
     @Inject(
         method = "render",
         at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/fog/FogRenderer;endFrame()V"))
-    private void ephemeris$endTheTurnsFrame(CallbackInfo callback) {
+    private void ephemeris$endOurUniformsFrame(CallbackInfo callback) {
         TurningTerrain.endFrame();
+        Blaze3dSkyCanvas.endFrame();
     }
 
     @Inject(method = "bobHurt", at = @At("RETURN"))
