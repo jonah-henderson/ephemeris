@@ -19,6 +19,7 @@ import net.minecraft.util.ARGB;
 import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.world.level.MoonPhase;
+import net.minecraft.world.level.dimension.DimensionType;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -104,8 +105,12 @@ public class SkyRendererMixin {
         }
         if (!oursToDraw) {
             // Vanilla draws this one, and opens its pass before its bodies: what goes behind them is uploaded
-            // now, while no pass is open, and drawn into vanilla's below.
-            LevelRendering.INSTANCE.readyBackdrops(ephemeris$momentOf(level, state));
+            // now, while no pass is open, and drawn into vanilla's below. The End's sky has no bodies to go behind,
+            // and vanilla leaves the colours a moment is made of null for it.
+            boolean isTheEndsSky = state.skybox == DimensionType.Skybox.END;
+            if (!isTheEndsSky) {
+                LevelRendering.INSTANCE.readyBackdrops(ephemeris$momentOf(level, state));
+            }
             return;
         }
         RenderSystem.setShaderFog(fog);
