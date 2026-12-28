@@ -62,7 +62,7 @@ object GroundTints {
     /** One of the four tints a level may repaint, and how vanilla arrives at each. */
     private enum class Ground {
         GRASS {
-            override fun colourIn(look: Look, x: Int, z: Int): Rgba? = look.grass
+            override fun colourIn(look: Look, x: Int, z: Int): Rgba? = look.grass?.at(x, z)
 
             /**
              * **Under the biome's own modifier, but only where that modifier reads what it is given.**

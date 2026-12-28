@@ -37,24 +37,24 @@ class GroundTintCheck : FunSpec({
     test("a look that only paints the grass is not an empty one") {
         // `saysNothing` decides whether a renderer bothers at all, so a ground-only look reading as empty
         // would be a level that is described and never drawn.
-        check(!Look(grass = purple).saysNothing) { "A purple-grassed look read as saying nothing" }
+        check(!Look(grass = PatchedColours(purple)).saysNothing) { "A purple-grassed look read as saying nothing" }
         check(!Look(foliage = PatchedColours(purple)).saysNothing) { "A purple-leaved look read as saying nothing" }
         check(!Look(dryFoliage = PatchedColours(purple)).saysNothing) { "A purple-litter look read as saying nothing" }
     }
 
     test("the three cross the wire and keep to themselves") {
-        val painted = Look(grass = purple, foliage = PatchedColours(red), dryFoliage = PatchedColours(Rgba(0.1f, 0.2f, 0.3f)))
+        val painted = Look(grass = PatchedColours(purple), foliage = PatchedColours(red), dryFoliage = PatchedColours(Rgba(0.1f, 0.2f, 0.3f)))
         check(sent(painted) == painted) { "A painted ground came back as ${sent(painted)}" }
         // Separately, because one field standing in for another is exactly what an optional codec entry
         // does when its name is wrong, and grass wearing the leaves' colour looks deliberate.
-        check(sent(Look(grass = purple)).foliage == null) { "Painting the grass painted the leaves" }
+        check(sent(Look(grass = PatchedColours(purple))).foliage == null) { "Painting the grass painted the leaves" }
         check(sent(Look(foliage = PatchedColours(purple))).grass == null) { "Painting the leaves painted the grass" }
     }
 
     test("a ground colour lies over a lower look the way every other colour does") {
-        val under = Look(grass = red, foliage = PatchedColours(red), fog = red)
-        val over = Look(grass = purple).over(under)
-        check(over.grass == purple) { "The upper look's grass did not win" }
+        val under = Look(grass = PatchedColours(red), foliage = PatchedColours(red), fog = red)
+        val over = Look(grass = PatchedColours(purple)).over(under)
+        check(over.grass == PatchedColours(purple)) { "The upper look's grass did not win" }
         check(over.foliage == PatchedColours(red)) { "A look that said nothing about leaves took the upper's null" }
         check(over.fog == red) { "Layering the ground disturbed the air" }
     }
@@ -120,16 +120,16 @@ class GroundTintOnTheWireCheck : FunSpec({
     val swamp = Identifier.fromNamespaceAndPath("minecraft", "swamp")
 
     test("a level's own grass crosses") {
-        val painted = LevelLook(SkySpec.VANILLA, air = Look(grass = purple))
-        check(crossed(painted).air.grass == purple) { "The grass arrived as ${crossed(painted).air.grass}" }
+        val painted = LevelLook(SkySpec.VANILLA, air = Look(grass = PatchedColours(purple)))
+        check(crossed(painted).air.grass == PatchedColours(purple)) { "The grass arrived as ${crossed(painted).air.grass}" }
     }
 
     test("and a corner of it crosses with its biome") {
         // The whole of `purple grass in swamp`: the corner map is what carries a sited clause, and a key
         // that failed to cross would leave the colour applying nowhere at all.
-        val painted = LevelLook(SkySpec.VANILLA, corners = mapOf(swamp to Look(grass = purple)))
+        val painted = LevelLook(SkySpec.VANILLA, corners = mapOf(swamp to Look(grass = PatchedColours(purple))))
         val arrived = crossed(painted)
-        check(arrived.corners[swamp]?.grass == purple) { "The swamp's grass arrived as ${arrived.corners}" }
+        check(arrived.corners[swamp]?.grass == PatchedColours(purple)) { "The swamp's grass arrived as ${arrived.corners}" }
         check(arrived.air.grass == null) { "A corner's colour leaked onto the whole level" }
     }
 })

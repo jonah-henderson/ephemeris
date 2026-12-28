@@ -8,7 +8,7 @@ import kotlin.math.sin
 import net.minecraft.util.ExtraCodecs
 
 /**
- * What a level paints its leaves or a kind of block: a single colour, or several laid over the ground in irregular
+ * What a level paints its grass, its leaves or a kind of block: a single colour, or several laid over the ground in irregular
  * patches about [PATCH_WIDTH] blocks across, each patch one of them. Everything painted the same [colours] by the same
  * [seed] shares its patches, so two kinds of tree in one grove agree.
  */

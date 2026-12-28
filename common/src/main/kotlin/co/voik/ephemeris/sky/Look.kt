@@ -35,7 +35,7 @@ data class Look(
      * darkening are shape rather than colour, and an Age that repaints the grass should still have a swamp
      * that reads as one. See `GroundTints`.
      */
-    val grass: Rgba? = null,
+    val grass: PatchedColours? = null,
     /** What leaves are tinted, the same way. */
     val foliage: PatchedColours? = null,
     /** And leaf litter and dead brush, which vanilla resolves separately from live leaves. */
@@ -107,7 +107,7 @@ data class Look(
                 Codec.FLOAT.optionalFieldOf("murk").forGetter { java.util.Optional.ofNullable(it.murk) },
                 Codec.FLOAT.optionalFieldOf("star_brightness")
                     .forGetter { java.util.Optional.ofNullable(it.starBrightness) },
-                Rgba.CODEC.optionalFieldOf("grass").forGetter { java.util.Optional.ofNullable(it.grass) },
+                PatchedColours.CODEC.optionalFieldOf("grass").forGetter { java.util.Optional.ofNullable(it.grass) },
                 PatchedColours.CODEC.optionalFieldOf("foliage").forGetter { java.util.Optional.ofNullable(it.foliage) },
                 PatchedColours.CODEC.optionalFieldOf("dry_foliage")
                     .forGetter { java.util.Optional.ofNullable(it.dryFoliage) },
