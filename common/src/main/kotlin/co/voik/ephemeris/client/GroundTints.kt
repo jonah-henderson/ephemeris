@@ -17,6 +17,7 @@ import net.minecraft.world.level.block.state.properties.Property
 import net.minecraft.core.registries.Registries
 import net.minecraft.resources.Identifier
 import net.minecraft.resources.ResourceKey
+import net.minecraft.util.Mth
 import net.minecraft.world.level.ColorResolver
 import net.minecraft.world.level.Level
 import net.minecraft.world.level.biome.Biome
@@ -53,7 +54,7 @@ object GroundTints {
         val painted = paintedIn(level, look)
         if (painted.saysNothingAbout(ground)) return resolver
         return ColorResolver { biome, x, z ->
-            val said = ground.colourIn(painted.of(biome))
+            val said = ground.colourIn(painted.of(biome), Mth.floor(x), Mth.floor(z))
             if (said == null) resolver.getColor(biome, x, z) else ground.settleOn(biome, said, x, z)
         }
     }
@@ -61,7 +62,7 @@ object GroundTints {
     /** One of the four tints a level may repaint, and how vanilla arrives at each. */
     private enum class Ground {
         GRASS {
-            override fun colourIn(look: Look): Rgba? = look.grass
+            override fun colourIn(look: Look, x: Int, z: Int): Rgba? = look.grass
 
             /**
              * **Under the biome's own modifier, but only where that modifier reads what it is given.**
@@ -86,10 +87,10 @@ object GroundTints {
             }
         },
         FOLIAGE {
-            override fun colourIn(look: Look): Rgba? = look.foliage
+            override fun colourIn(look: Look, x: Int, z: Int): Rgba? = look.foliage?.at(x, z)
         },
         DRY_FOLIAGE {
-            override fun colourIn(look: Look): Rgba? = look.dryFoliage
+            override fun colourIn(look: Look, x: Int, z: Int): Rgba? = look.dryFoliage?.at(x, z)
         },
 
         /**
@@ -97,11 +98,14 @@ object GroundTints {
          * `BiomeColors.getAverageWaterColor`, which is this level's tint cache for [BiomeColors.WATER_COLOR_RESOLVER].
          */
         WATER {
-            override fun colourIn(look: Look): Rgba? = look.water
+            override fun colourIn(look: Look, x: Int, z: Int): Rgba? = look.water
         },
         ;
 
-        abstract fun colourIn(look: Look): Rgba?
+        /** The colour [look] says this is at ([x], [z]), or null where it says nothing of it, which it does everywhere alike. */
+        abstract fun colourIn(look: Look, x: Int, z: Int): Rgba?
+
+        fun isSaidIn(look: Look): Boolean = colourIn(look, 0, 0) != null
 
         /** What vanilla does to the base colour once it has one. Only grass has anything. */
         open fun settleOn(biome: Biome, colour: Rgba, x: Double, z: Double): Int = colour.packed()
@@ -134,7 +138,7 @@ object GroundTints {
         fun of(biome: Biome): Look = corners[biome] ?: look.air
 
         fun saysNothingAbout(ground: Ground): Boolean =
-            ground.colourIn(look.air) == null && corners.values.none { ground.colourIn(it) != null }
+            !ground.isSaidIn(look.air) && corners.values.none(ground::isSaidIn)
     }
 
     /** Kept per level and rebuilt when that level is told something new. */

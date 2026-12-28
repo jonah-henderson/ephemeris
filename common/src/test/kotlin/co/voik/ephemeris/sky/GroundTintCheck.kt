@@ -38,24 +38,24 @@ class GroundTintCheck : FunSpec({
         // `saysNothing` decides whether a renderer bothers at all, so a ground-only look reading as empty
         // would be a level that is described and never drawn.
         check(!Look(grass = purple).saysNothing) { "A purple-grassed look read as saying nothing" }
-        check(!Look(foliage = purple).saysNothing) { "A purple-leaved look read as saying nothing" }
-        check(!Look(dryFoliage = purple).saysNothing) { "A purple-litter look read as saying nothing" }
+        check(!Look(foliage = PatchedColours(purple)).saysNothing) { "A purple-leaved look read as saying nothing" }
+        check(!Look(dryFoliage = PatchedColours(purple)).saysNothing) { "A purple-litter look read as saying nothing" }
     }
 
     test("the three cross the wire and keep to themselves") {
-        val painted = Look(grass = purple, foliage = red, dryFoliage = Rgba(0.1f, 0.2f, 0.3f))
+        val painted = Look(grass = purple, foliage = PatchedColours(red), dryFoliage = PatchedColours(Rgba(0.1f, 0.2f, 0.3f)))
         check(sent(painted) == painted) { "A painted ground came back as ${sent(painted)}" }
         // Separately, because one field standing in for another is exactly what an optional codec entry
         // does when its name is wrong, and grass wearing the leaves' colour looks deliberate.
         check(sent(Look(grass = purple)).foliage == null) { "Painting the grass painted the leaves" }
-        check(sent(Look(foliage = purple)).grass == null) { "Painting the leaves painted the grass" }
+        check(sent(Look(foliage = PatchedColours(purple))).grass == null) { "Painting the leaves painted the grass" }
     }
 
     test("a ground colour lies over a lower look the way every other colour does") {
-        val under = Look(grass = red, foliage = red, fog = red)
+        val under = Look(grass = red, foliage = PatchedColours(red), fog = red)
         val over = Look(grass = purple).over(under)
         check(over.grass == purple) { "The upper look's grass did not win" }
-        check(over.foliage == red) { "A look that said nothing about leaves took the upper's null" }
+        check(over.foliage == PatchedColours(red)) { "A look that said nothing about leaves took the upper's null" }
         check(over.fog == red) { "Layering the ground disturbed the air" }
     }
 

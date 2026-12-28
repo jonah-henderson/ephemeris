@@ -37,9 +37,9 @@ data class Look(
      */
     val grass: Rgba? = null,
     /** What leaves are tinted, the same way. */
-    val foliage: Rgba? = null,
+    val foliage: PatchedColours? = null,
     /** And leaf litter and dead brush, which vanilla resolves separately from live leaves. */
-    val dryFoliage: Rgba? = null,
+    val dryFoliage: PatchedColours? = null,
     /** What water is tinted, the same way: its surface, its flow and a cauldron's. */
     val water: Rgba? = null,
     /** The colour of the fog seen from under the water. */
@@ -108,8 +108,8 @@ data class Look(
                 Codec.FLOAT.optionalFieldOf("star_brightness")
                     .forGetter { java.util.Optional.ofNullable(it.starBrightness) },
                 Rgba.CODEC.optionalFieldOf("grass").forGetter { java.util.Optional.ofNullable(it.grass) },
-                Rgba.CODEC.optionalFieldOf("foliage").forGetter { java.util.Optional.ofNullable(it.foliage) },
-                Rgba.CODEC.optionalFieldOf("dry_foliage")
+                PatchedColours.CODEC.optionalFieldOf("foliage").forGetter { java.util.Optional.ofNullable(it.foliage) },
+                PatchedColours.CODEC.optionalFieldOf("dry_foliage")
                     .forGetter { java.util.Optional.ofNullable(it.dryFoliage) },
                 Rgba.CODEC.optionalFieldOf("water").forGetter { java.util.Optional.ofNullable(it.water) },
                 Rgba.CODEC.optionalFieldOf("water_fog").forGetter { java.util.Optional.ofNullable(it.waterFog) },

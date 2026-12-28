@@ -131,13 +131,13 @@ data class LevelLook(
     /** The colours its creatures are drawn in. */
     val creatures: CreatureColours = CreatureColours.NONE,
     /**
-     * A colour for a block, by its id, that this level paints it — for a block whose model takes a tint and whose tint
-     * asks ([blockTint]). A block's own tint stands wherever this says nothing about it.
+     * The colour or colours of a block, by its id, that this level paints it — for a block whose model takes a tint and
+     * whose tint asks ([blockTint]). A block's own tint stands wherever this says nothing about it.
      */
-    val blocks: Map<Identifier, Rgba> = emptyMap(),
+    val blocks: Map<Identifier, PatchedColours> = emptyMap(),
 ) {
-    /** The colour this level paints [block], or null where it leaves the block's own. */
-    fun blockTint(block: Identifier): Rgba? = blocks[block]
+    /** The colour this level paints [block] standing at ([x], [z]), or null where it leaves the block's own. */
+    fun blockTint(block: Identifier, x: Int, z: Int): Rgba? = blocks[block]?.at(x, z)
 
     /** Where everything stands at [dayTime]. Pure, so both sides get the same answer without asking. */
     fun readAt(dayTime: Long): SkyReading = SkyReading.of(sky, dayTime)
