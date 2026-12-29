@@ -7,8 +7,10 @@ import co.voik.ephemeris.client.LevelRendering;
 import co.voik.ephemeris.client.RepaintableAir;
 import net.minecraft.client.ClientClockManager;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.core.BlockPos;
 import net.minecraft.world.attribute.EnvironmentAttributeSystem;
 import net.minecraft.world.level.ColorResolver;
+import net.minecraft.world.level.biome.Biome;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Mutable;
@@ -36,7 +38,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  * by their nature, and a first-wins rule would make two mods that both tint the fog silently exclusive.
  *
  * <p>It also lets a level repaint what grows in it. That is a second seam and a different shape — see
- * {@link #ephemeris$tintTheGround}. And it pitches a level's rain as it says, in {@link #ephemeris$pitchTheRain}.
+ * {@link #ephemeris$tintTheGround}. And it pitches a level's rain as it says, in {@link #ephemeris$pitchTheRain}, and
+ * keeps its snow from falling, in {@link #ephemeris$letNoSnowFall}.
  */
 @Mixin(ClientLevel.class)
 public abstract class ClientLevelMixin implements RepaintableAir {
@@ -102,6 +105,18 @@ public abstract class ClientLevelMixin implements RepaintableAir {
     @ModifyVariable(method = "calculateBlockTint", at = @At("HEAD"), argsOnly = true)
     private ColorResolver ephemeris$tintTheGround(ColorResolver resolver) {
         return GroundTints.INSTANCE.wrap((ClientLevel) (Object) this, resolver);
+    }
+
+    /**
+     * No snow where the level lets none fall ({@code RainLook.snows}). The weather's columns and what the wind carries
+     * past both ask this.
+     */
+    @Inject(method = "getPrecipitationAt", at = @At("RETURN"), cancellable = true)
+    private void ephemeris$letNoSnowFall(BlockPos at, CallbackInfoReturnable<Biome.Precipitation> callback) {
+        boolean isSnow = callback.getReturnValue() == Biome.Precipitation.SNOW;
+        if (isSnow && !LevelRain.of((ClientLevel) (Object) this).getSnows()) {
+            callback.setReturnValue(Biome.Precipitation.NONE);
+        }
     }
 
     /**
