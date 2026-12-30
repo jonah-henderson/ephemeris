@@ -125,7 +125,8 @@ object SkyPainter {
             ?: LevelDaylight.starlitnessFor(level)
             ?: (starBrightness / VANILLAS_BRIGHTEST_STARS)
         val starlit = maxOf(nightliness, stars.byDay)
-        val visibility = starlit * VANILLAS_BRIGHTEST_STARS * stars.glow * revealed
+        // Rain puts the stars out, those that show by day too; only vanilla's own track has it in already.
+        val visibility = starlit * VANILLAS_BRIGHTEST_STARS * stars.glow * revealed * rainBrightness
         if (stars.count > 0 && visibility > STARS_WORTH_DRAWING) {
             // **The twinkle drifts where the field's position tells the hour**, so only the first of the
             // two takes the steady clock — see [SkyDrift]. `starAngle` is vanilla's and is used as given.
