@@ -18,7 +18,7 @@ uniform sampler2D Sampler0;
 layout(location = 0) in float faceBrightness;
 layout(location = 1) in vec2 worldSample;
 layout(location = 2) in vec2 acrossTheSlab;
-layout(location = 3) in float eyeDistance;
+layout(location = 3) in vec3 fromTheEye;
 
 layout(location = 0) out vec4 fragColor;
 
@@ -82,7 +82,7 @@ void main() {
     // from it should leave the sky behind it showing rather than paint a cloud-shaped patch of fog colour.
     // `FogCloudsEnd` is the same number vanilla hands its own clouds — the water fog end when you are under
     // it, and whatever `CLOUD_FOG_END_DISTANCE` a blizzard or a column of sand has asked for otherwise.
-    alpha *= 1.0 - linear_fog_value(eyeDistance, 0.0, FogCloudsEnd);
+    alpha *= 1.0 - linear_fog_value(fog_spherical_distance(fromTheEye), 0.0, FogCloudsEnd);
     if (alpha <= 0.0) discard;
 
     fragColor = vec4(tone, alpha) * ColorModulator;

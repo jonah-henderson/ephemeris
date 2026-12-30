@@ -3,7 +3,6 @@
 // explicit location under it, and `#moj_import` is gone in favour of `#include`.
 #extension GL_ARB_separate_shader_objects : require
 
-#include <minecraft:fog.glsl>
 #include <minecraft:dynamictransforms.glsl>
 #include <minecraft:projection.glsl>
 
@@ -42,19 +41,18 @@ layout(location = 1) out vec2 worldSample;
 // their units (Jonah, 2026-08-06 and 2026-08-08, walked).
 layout(location = 2) out vec2 acrossTheSlab;
 
-// How far this corner stands from the eye, in blocks, for the fragment stage to fade against the fog.
+// Where this fragment is from the eye, in blocks, for the fragment stage to fade against the fog. The position and not its
+// length, for the reason above: a distance taken at the corners is hundreds of blocks all over the slab, overhead included.
 //
 // **Taken after ModelViewMat and not before.** `Position` is a unit corner; the matrix is what scales it
 // out to the deck's half-width, lifts it to the deck's height above the eye, and turns it into the
-// camera's view — and a rotation does not change a length, so the view-space position's own length is the
-// distance from the eye. Measuring the unit corner instead would have said `1.73` for every vertex of
-// every deck at every height.
-layout(location = 3) out float eyeDistance;
+// camera's view, and a rotation does not change a length.
+layout(location = 3) out vec3 fromTheEye;
 
 void main() {
     vec4 eyeRelative = ModelViewMat * vec4(Position, 1.0);
     gl_Position = ProjMat * eyeRelative;
-    eyeDistance = fog_spherical_distance(eyeRelative.xyz);
+    fromTheEye = eyeRelative.xyz;
 
     faceBrightness = Color.r;
 
