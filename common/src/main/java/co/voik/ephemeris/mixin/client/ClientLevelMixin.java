@@ -7,10 +7,12 @@ import co.voik.ephemeris.client.LevelRendering;
 import co.voik.ephemeris.client.RepaintableAir;
 import net.minecraft.client.ClientClockManager;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.renderer.EndFlashState;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.attribute.EnvironmentAttributeSystem;
 import net.minecraft.world.level.ColorResolver;
 import net.minecraft.world.level.biome.Biome;
+import net.minecraft.world.level.dimension.DimensionType;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Mutable;
@@ -20,6 +22,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.ModifyArg;
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
+import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
@@ -46,6 +49,9 @@ public abstract class ClientLevelMixin implements RepaintableAir {
 
     @Shadow @Final @Mutable private EnvironmentAttributeSystem environmentAttributes;
 
+    /** The End's flashes, which vanilla keeps for a level whose dimension type has the End's skybox. */
+    @Shadow @Final @Mutable private EndFlashState endFlashState;
+
     /** This level's clocks — built on the first asking, which is during its own constructor. */
     @Unique private LevelClientClock ephemeris$clock;
 
@@ -70,12 +76,35 @@ public abstract class ClientLevelMixin implements RepaintableAir {
     }
 
     /**
-     * The constructor's own line again, for a look that arrived after the level was built — see
-     * {@link RepaintableAir}. The field is final, and the constructor is the only other place it is set.
+     * The constructor's own lines again, for a look that arrived after the level was built — see
+     * {@link RepaintableAir}. The fields are final, and the constructor is the only other place they are set.
      */
     @Override
     public void repaintEphemerisAir() {
         this.environmentAttributes = this.addEnvironmentAttributeLayers(EnvironmentAttributeSystem.builder()).build();
+        if (!this.ephemeris$hasTheEndsSkybox()) {
+            this.endFlashState = null;
+        } else if (this.endFlashState == null) {
+            this.endFlashState = new EndFlashState();
+        }
+    }
+
+    /**
+     * The End's flashes go with the End's skybox, which a look may hang over a level of any dimension type or take
+     * from one. The flash, the light it throws and the sound of it all follow from this.
+     */
+    @Redirect(
+            method = "<init>",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lnet/minecraft/world/level/dimension/DimensionType;hasEndFlashes()Z"))
+    private boolean ephemeris$flashesWithTheEndsSkybox(DimensionType type) {
+        return this.ephemeris$hasTheEndsSkybox();
+    }
+
+    @Unique
+    private boolean ephemeris$hasTheEndsSkybox() {
+        return LevelRendering.INSTANCE.skyboxOf((ClientLevel) (Object) this) == DimensionType.Skybox.END;
     }
 
     @Inject(method = "addEnvironmentAttributeLayers", at = @At("RETURN"), cancellable = true)

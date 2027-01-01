@@ -9,18 +9,22 @@ import co.voik.ephemeris.client.SkyMoment;
 import co.voik.ephemeris.client.SkyThroughFog;
 import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
+import com.mojang.renderpearl.api.commands.RenderPass;
+import java.util.Optional;
+import java.util.OptionalDouble;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.renderer.EndFlashState;
 import net.minecraft.client.renderer.SkyRenderer;
 import net.minecraft.client.renderer.state.level.SkyRenderState;
 import net.minecraft.util.ARGB;
-import com.mojang.renderpearl.api.commands.RenderPass;
-import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.world.level.MoonPhase;
 import net.minecraft.world.level.dimension.DimensionType;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.ModifyArg;
@@ -47,6 +51,10 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
  * answers it without drawing, because the background has to go down first and by the time a renderer has
  * claimed the sky it is too late to put anything under it.
  *
+ * <p><b>A sky of ours is extracted as the overworld's</b>, whatever its dimension type says, so everything a
+ * {@link SkyMoment} is made of has been gathered by the time it is drawn. {@code state.skybox} is therefore how the
+ * drawing half knows whose sky it is: the End's or none is vanilla's, with its colours never filled in.
+ *
  * <p><b>The fog upload is not optional.</b> Vanilla's first line hands the frame's fog to the shaders, and
  * the sky disc is one flat colour whose whole gradient toward the horizon comes from it. Cancel without
  * doing the same and the sky comes out flat.
@@ -66,8 +74,34 @@ public class SkyRendererMixin {
     private static final String RENDER = "render(Lcom/mojang/renderpearl/api/buffers/GpuBufferSlice;"
         + "Lnet/minecraft/client/renderer/state/level/SkyRenderState;)V";
 
+    /** The faintest flash vanilla draws. */
+    private static final float FAINTEST_FLASH = 1.0E-5F;
+
     /** Vanilla's own colour for the disc below the world, which it does not offer a say in. */
     private static final Rgba UNDER_THE_WORLD = new Rgba(0.0f, 0.0f, 0.0f, 1.0f);
+
+    /** Vanilla's picture of the End, drawn here behind a sky of ours. The bodies are never run, the shadows standing in. */
+    @Shadow
+    private void renderEndSky(RenderPass pass) {
+        throw new AssertionError("shadowed");
+    }
+
+    @Shadow
+    private void renderEndFlash(RenderPass pass, PoseStack poseStack, float intensity, float xAngle, float yAngle) {
+        throw new AssertionError("shadowed");
+    }
+
+    /** What the level's look says stands behind its sky, and the overworld's for one that is ours to draw. */
+    @Redirect(
+        method = "extractRenderState",
+        at = @At(
+            value = "INVOKE",
+            target = "Lnet/minecraft/world/level/dimension/DimensionType;skybox()"
+                + "Lnet/minecraft/world/level/dimension/DimensionType$Skybox;"))
+    private DimensionType.Skybox ephemeris$theSkyboxOfTheLook(
+            DimensionType type, ClientLevel level, float partialTick, Camera camera, SkyRenderState state) {
+        return LevelRendering.INSTANCE.skyboxVanillaReads(level);
+    }
 
     @Inject(method = RENDER, at = @At("HEAD"), cancellable = true)
     private void ephemeris$drawTheLevelsSky(
@@ -76,7 +110,9 @@ public class SkyRendererMixin {
         if (level == null) {
             return;
         }
-        boolean oursToDraw = LevelRendering.INSTANCE.ownsTheSky(level);
+        boolean isGathered = state.skybox == DimensionType.Skybox.OVERWORLD;
+        boolean oursToDraw = isGathered && LevelRendering.INSTANCE.ownsTheSky(level);
+        DimensionType.Skybox behind = LevelRendering.INSTANCE.skyboxOf(level);
 
         // Nothing of the sky could be seen from in here, so none of it is drawn — a level's bodies, its
         // horizon and every overlay over them alike. See SkyThroughFog for why the fog cannot say this for
@@ -96,26 +132,30 @@ public class SkyRendererMixin {
         // sky, and drawing the line at levels this library happens to know about would only have made it
         // arbitrary.
         if (SkyThroughFog.INSTANCE.hidesTheSky(OffscreenLevelRender.INSTANCE.cameraBeingDrawnFrom())) {
-            if (oursToDraw) {
+            // Only the dome takes the fog's colour, so over any other skybox the cleared frame is the picture.
+            if (oursToDraw && behind == DimensionType.Skybox.OVERWORLD) {
                 RenderSystem.setShaderFog(fog);
-                ephemeris$layTheSky(ephemeris$momentOf(level, state));
+                ephemeris$layTheDome(ephemeris$momentOf(level, state));
             }
             callback.cancel();
             return;
         }
         if (!oursToDraw) {
             // Vanilla draws this one, and opens its pass before its bodies: what goes behind them is uploaded
-            // now, while no pass is open, and drawn into vanilla's below. The End's sky has no bodies to go behind,
-            // and vanilla leaves the colours a moment is made of null for it.
-            boolean isTheEndsSky = state.skybox == DimensionType.Skybox.END;
-            if (!isTheEndsSky) {
+            // now, while no pass is open, and drawn into vanilla's below. The End's sky has no bodies to go behind.
+            if (isGathered) {
                 LevelRendering.INSTANCE.readyBackdrops(ephemeris$momentOf(level, state));
             }
             return;
         }
         RenderSystem.setShaderFog(fog);
         SkyMoment moment = ephemeris$momentOf(level, state);
-        ephemeris$layTheSky(moment);
+        // Not a switch, which would put a class of its own beside this one for Mixin to refuse.
+        if (behind == DimensionType.Skybox.OVERWORLD) {
+            ephemeris$layTheDome(moment);
+        } else if (behind == DimensionType.Skybox.END) {
+            ephemeris$hangTheEnd(moment);
+        }
         LevelRendering.INSTANCE.drawHorizon(new HorizonMoment(
                 level,
                 moment.getTarget(),
@@ -128,7 +168,8 @@ public class SkyRendererMixin {
         LevelRendering.INSTANCE.drawSky(moment);
         // The underside before the overlays, as vanilla's own sky has it when it draws its disc and the overlays go on
         // after at its tail: drawn after, it cut everything an overlay hung low along its edge.
-        if (moment.getUndersideShowing()) {
+        // Only the dome has one: the End's picture goes all the way round, and no skybox leaves the fog there.
+        if (behind == DimensionType.Skybox.OVERWORLD && moment.getUndersideShowing()) {
             Blaze3dSkyCanvas.INSTANCE.drawUnderside(UNDER_THE_WORLD);
         }
         LevelRendering.INSTANCE.drawSkyOverlays(moment);
@@ -209,8 +250,28 @@ public class SkyRendererMixin {
     }
 
     /** The sky's own colour, laid before anything is drawn on it. */
-    private void ephemeris$layTheSky(SkyMoment moment) {
+    private void ephemeris$layTheDome(SkyMoment moment) {
         Blaze3dSkyCanvas.INSTANCE.drawDome(moment.getSkyColour());
+    }
+
+    /** The End's picture and the flash in it, as vanilla draws both, for the rest of the sky to go over. */
+    private void ephemeris$hangTheEnd(SkyMoment moment) {
+        RenderTarget target = moment.getTarget();
+        try (RenderPass pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(
+                () -> "Ephemeris End sky",
+                target.getColorTextureView(), Optional.empty(),
+                target.getDepthTextureView(), OptionalDouble.empty())) {
+            RenderSystem.bindDefaultUniforms(pass);
+            this.renderEndSky(pass);
+            EndFlashState flash = moment.getLevel().endFlashState();
+            if (flash == null) {
+                return;
+            }
+            float intensity = flash.getIntensity(moment.getPartOfATickOn());
+            if (intensity > FAINTEST_FLASH) {
+                this.renderEndFlash(pass, new PoseStack(), intensity, flash.getXAngle(), flash.getYAngle());
+            }
+        }
     }
 
     /**

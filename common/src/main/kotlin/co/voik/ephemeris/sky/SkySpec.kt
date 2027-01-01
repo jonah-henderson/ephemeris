@@ -4,6 +4,7 @@ import co.voik.ephemeris.Rgba
 import com.mojang.serialization.Codec
 import com.mojang.serialization.codecs.RecordCodecBuilder
 import net.minecraft.util.RandomSource
+import net.minecraft.world.level.dimension.DimensionType
 import net.minecraft.world.level.levelgen.XoroshiroRandomSource
 
 /**
@@ -30,6 +31,11 @@ data class SkySpec(
     val cloudPattern: CloudPattern? = null,
     /** The level's own rings arching overhead, or null for the great majority that have none. */
     val planetaryRings: PlanetaryRings? = null,
+    /**
+     * What stands behind everything else here: the overworld's coloured dome, the End's own picture with its flashes, or
+     * nothing but the fog. Null for whatever the level's dimension type says.
+     */
+    val skybox: DimensionType.Skybox? = null,
 ) {
 
     /**
@@ -45,6 +51,8 @@ data class SkySpec(
      * Both are things vanilla cannot draw, and neither is a reason to take vanilla's sun and moon away from
      * a level that wanted neither changed: the overlay runs whether this renderer claimed the sky or
      * vanilla drew it, so an otherwise unremarkable sky keeps vanilla's own and gains a curtain or a bow.
+     *
+     * A [skybox] other than the overworld's does count: vanilla hangs a sun in front of no other.
      */
     val isOrdinary: Boolean
         get() {
@@ -56,7 +64,8 @@ data class SkySpec(
                 stars.tint == null &&
                 stars.pace == StarField.VANILLAS_PACE &&
                 stars.size == StarField.VANILLAS_SIZE
-            return bodiesAreVanillas && starsAreVanillas
+            val skyboxCarriesThem = skybox == null || skybox == DimensionType.Skybox.OVERWORLD
+            return bodiesAreVanillas && starsAreVanillas && skyboxCarriesThem
         }
 
     /**
@@ -142,6 +151,7 @@ data class SkySpec(
                 rings.crownAltitudeDegrees(rings.outerRadius),
             )
         },
+        skybox?.let { "behind it all, the ${it.serializedName} skybox" },
         "stars ${stars.count}" + (if (stars.glow == ORDINARY_STAR_GLOW) "" else
             " burning %.2f times vanilla's".format(stars.glow)) +
             (stars.tint?.let { " tinted %.2f %.2f %.2f".format(it.red, it.green, it.blue) } ?: ""),
@@ -189,10 +199,12 @@ data class SkySpec(
                 CloudPattern.CODEC.optionalFieldOf("cloud_pattern").forGetter { java.util.Optional.ofNullable(it.cloudPattern) },
                 PlanetaryRings.CODEC.optionalFieldOf("planetary_rings")
                     .forGetter { spec -> java.util.Optional.ofNullable(spec.planetaryRings) },
-            ).apply(instance) { bodies, stars, decks, aurora, rainbow, cloudPace, cloudPattern, rings ->
+                DimensionType.Skybox.CODEC.optionalFieldOf("skybox")
+                    .forGetter { spec -> java.util.Optional.ofNullable(spec.skybox) },
+            ).apply(instance) { bodies, stars, decks, aurora, rainbow, cloudPace, cloudPattern, rings, skybox ->
                 SkySpec(
                     bodies, stars, decks, aurora.orElse(null), rainbow.orElse(null), cloudPace, cloudPattern.orElse(null),
-                    rings.orElse(null),
+                    rings.orElse(null), skybox.orElse(null),
                 )
             }
         }

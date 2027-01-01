@@ -10,6 +10,7 @@ import co.voik.ephemeris.sky.SkySpec
 import com.mojang.blaze3d.pipeline.RenderTarget
 import net.minecraft.client.Camera
 import net.minecraft.client.multiplayer.ClientLevel
+import net.minecraft.world.level.dimension.DimensionType
 import net.minecraft.world.attribute.EnvironmentAttributeSystem
 import net.minecraft.world.level.MoonPhase
 import net.minecraft.world.phys.Vec3
@@ -175,6 +176,18 @@ object LevelRendering {
 
     /** Whether any body of [level]'s [sky] is shown otherwise than it says this frame, which only Ephemeris can draw. */
     fun showsBodiesOtherwise(level: ClientLevel, sky: SkySpec): Boolean = bodyLooksFor(level, sky).isNotEmpty()
+
+    /** What stands behind [level]'s sky: what its look says, or its dimension type's own where that says nothing. */
+    fun skyboxOf(level: ClientLevel): DimensionType.Skybox =
+        LevelLooks.of(level.dimension())?.sky?.skybox ?: level.dimensionType().skybox()
+
+    /**
+     * The skybox vanilla is to read [level]'s sky as. One that is ours to draw is always read as the overworld's,
+     * whatever stands behind it: that is the only one vanilla gathers the angles and colours of a [SkyMoment] for, and
+     * it draws nothing at all over none.
+     */
+    fun skyboxVanillaReads(level: ClientLevel): DimensionType.Skybox =
+        if (ownsTheSky(level)) DimensionType.Skybox.OVERWORLD else skyboxOf(level)
 
     /** How many times vanilla's speed [level]'s clouds drift at, or vanilla's own where it said nothing. */
     fun cloudPace(level: ClientLevel?): Float =
